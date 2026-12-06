@@ -10,3 +10,13 @@
   must be complete (zstd's `build/cmake` is needed to build the command-line tool used by `tools/dump_shaders.ps1`).
 
 On this PC they were copied from WWE 2K16 PC's and WWE '12 PC's own `native-deps` / `recomp` folders (2026-11-13).
+
+CI fetches them instead: the workflow's Fetch native-deps step clones
+https://github.com/zolaware/plume (pinned commit
+`e0c8871b930dc1a6544bf457f2348c456b9d7e13`) and
+https://github.com/hedge-dev/XenosRecomp (pinned commit
+`339af41df2c23dbe3256c1c377716b81a0e0fe6b`), checks out each pinned commit,
+updates the thirdparty submodules, and applies the patch in this folder.
+Neither pin is a branch tip, and 339af41 is not an ancestor of the fork's
+main, so the step fetches each commit by its full SHA. The cache key hashes
+this folder and the workflow file, so a changed patch or pin re-fetches.

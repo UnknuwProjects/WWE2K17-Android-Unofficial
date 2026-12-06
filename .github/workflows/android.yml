@@ -13,10 +13,12 @@
 # decrypt steps (ci/default.xex.enc + ci/default.xexp.enc are in the
 # repo and secret XEX_KEY is set), the PC SDK build (ReXGlue v0.10.1 +
 # patches/sdk — all four patches verified to apply to the v0.10.1 tag),
-# the Android SDK source prepare step (same tag, local branch android,
-# same four patches), the codegen step, the full Android chain
-# (tools/android/build_all.ps1: SDK -> game lib -> launcher -> APK),
-# and the APK checks (page alignment + check_apk.py).
+# the native-deps fetch (plume + reblue-XenosRecomp at the pinned
+# commits, patches/native applied — the native renderer needs them
+# before any cmake configure), the Android SDK source prepare step
+# (same tag, local branch android, same four patches), the codegen step,
+# the full Android chain (tools/android/build_all.ps1: SDK -> game lib
+# -> launcher -> APK), and the APK checks (page alignment + check_apk.py).
 #
 # Release steps (tag builds only, same job):
 #   - Release key: the release keystore from secrets KEYSTORE_BASE64 +
@@ -69,15 +71,18 @@
 #      validate the result (magic W2KS + full record walk) and stage it
 #      at out/shader_seed.bin, before the SDK build.
 #   2. tools/build-sdk.ps1: build the PC SDK (ReXGlue v0.10.1 + patches/sdk).
-#   3. Codegen PC: rexglue codegen wwe2k17_manifest.toml (game_tu/ -> generated/),
+#   3. Fetch native-deps (plume + reblue-XenosRecomp at the pinned commits,
+#      patches/native applied): the native renderer needs them before any
+#      cmake configure, so they are fetched before Codegen PC.
+#   4. Codegen PC: rexglue codegen wwe2k17_manifest.toml (game_tu/ -> generated/),
 #      then cmake --preset win-amd64-release so the generated sources are picked up.
-#   4. Prepare the Android SDK source (thirdparty/rexglue-sdk-src, tag
+#   5. Prepare the Android SDK source (thirdparty/rexglue-sdk-src, tag
 #      v0.10.1, local branch android, patches/sdk applied) and cache
 #      the Android SDK build.
-#   5. tools/android/build_all.ps1: build the Android SDK -> game lib ->
+#   6. tools/android/build_all.ps1: build the Android SDK -> game lib ->
 #      launcher -> APK, then check_apk.py + check_page_align.py read the
 #      finished APK back, and the APK is uploaded as an artifact.
-#   6. (on the android-v1.0.0 tag) sign with the release keystore and
+#   7. (on the android-v1.0.0 tag) sign with the release keystore and
 #      create the GitHub Release holding the APK.
 name: Android
 
@@ -340,6 +345,105 @@ jobs:
       - name: Build SDK PC
         shell: pwsh
         run: pwsh -NoProfile -File tools\build-sdk.ps1
+
+      # Cache the native renderer's dependencies (plume + reblue-XenosRecomp).
+      # The restore runs BEFORE the fetch step below: a restored tree keeps
+      # the pinned commits and the applied patches, so the fetch step is a
+      # no-op. The key hashes the patches and this workflow file: the pins
+      # live in the fetch step, so a changed pin misses the cache and
+      # re-fetches instead of silently reusing the old trees.
+      - name: Cache native-deps
+        id: cache-native-deps
+        uses: actions/cache@v6
+        with:
+          path: |
+            native-deps
+          key: native-deps-v1-${{ runner.os }}-${{ hashFiles('patches/native/**', '.github/workflows/android.yml') }}
+
+      # native-deps/ is not in Git (.gitignore) and not a submodule: it holds
+      # plume and reblue-XenosRecomp, which the native renderer needs
+      # (cmake/native_renderer.cmake reads plume's CMakeLists and the
+      # XenosRecomp sources at configure time). Nothing else provides them,
+      # so fetch them here, before the first cmake configure (Codegen PC).
+      # The pins are the commits patches/native/README.md names: plume at
+      # e0c8871 (the commit WWE '12 PC pins) and re:Blue's XenosRecomp fork
+      # at 339af41. The pins are old commits, not branch tips, and 339af41
+      # is not even an ancestor of the fork's main, so a plain clone +
+      # checkout cannot reach it: fetch each pinned commit by its full SHA,
+      # then check it out on a local branch. Each tree then gets its
+      # thirdparty submodules and its patch from patches/native (checked
+      # before applying, the way tools/build-sdk.ps1 does for the PC SDK
+      # checkout), committed so the tree is clean. A patch that does not
+      # apply fails this step hard: a build without the plume patch would
+      # only die later at the renderer compile. Skipped when the cache step
+      # above restored the trees; the patch check is idempotent (an
+      # already-applied patch is left alone), so a restored partial tree
+      # heals instead of being reused unpatched.
+      - name: Fetch native-deps
+        shell: pwsh
+        run: |
+          $plumeCommit = 'e0c8871b930dc1a6544bf457f2348c456b9d7e13'
+          $xenosCommit = '339af41df2c23dbe3256c1c377716b81a0e0fe6b'
+          $plumePatch = (Resolve-Path 'patches\native\plume.patch').Path
+          $xenosPatch = (Resolve-Path 'patches\native\reblue-xenosrecomp.patch').Path
+
+          # plume (zolaware/plume): the renderer library.
+          if (-not (Test-Path native-deps\plume\CMakeLists.txt)) {
+            if (Test-Path native-deps\plume) { Remove-Item -Recurse -Force native-deps\plume }
+            git clone https://github.com/zolaware/plume.git native-deps\plume
+            if ($LASTEXITCODE -ne 0) { throw "plume clone failed" }
+            git -C native-deps\plume fetch --depth 1 origin $plumeCommit
+            if ($LASTEXITCODE -ne 0) { throw "could not fetch plume at $plumeCommit (see patches/native/README.md for the pin)" }
+            git -C native-deps\plume checkout -b ci $plumeCommit
+            if ($LASTEXITCODE -ne 0) { throw "could not check out plume at $plumeCommit" }
+            git -C native-deps\plume submodule update --init --recursive --depth 1
+            if ($LASTEXITCODE -ne 0) { throw "plume submodules failed to update (contrib/volk, VulkanMemoryAllocator, Vulkan-Headers, D3D12MemoryAllocator)" }
+          }
+          git -C native-deps\plume apply --check --reverse --whitespace=nowarn $plumePatch 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            "plume patch already applied, leaving it alone"
+          } else {
+            git -C native-deps\plume apply --check --whitespace=nowarn $plumePatch
+            if ($LASTEXITCODE -ne 0) { throw "patch does not apply to plume at $plumeCommit : plume.patch" }
+            git -C native-deps\plume apply --whitespace=nowarn $plumePatch
+            if ($LASTEXITCODE -ne 0) { throw "patch failed to apply: plume.patch" }
+            git -C native-deps\plume add -A
+            git -C native-deps\plume -c user.name="WWE 2K17 CI" -c user.email="wwe2k17-ci@local" commit -q -m "WWE 2K17 CI: plume patch"
+            if ($LASTEXITCODE -ne 0) { throw "could not commit the plume patch in native-deps\plume" }
+          }
+          if (-not (Test-Path native-deps\plume\CMakeLists.txt)) { throw "native-deps\plume\CMakeLists.txt still missing after fetch" }
+          if (-not (Test-Path native-deps\plume\contrib\VulkanMemoryAllocator\include\vk_mem_alloc.h)) { throw "VulkanMemoryAllocator submodule is missing under native-deps\plume\contrib (the fetch needs submodule update)" }
+          "plume: $(git -C native-deps\plume rev-parse --short HEAD)"
+
+          # reblue-XenosRecomp (hedge-dev/XenosRecomp): the shader translator.
+          if (-not (Test-Path native-deps\reblue-XenosRecomp\XenosRecomp\shader_recompiler.cpp)) {
+            if (Test-Path native-deps\reblue-XenosRecomp) { Remove-Item -Recurse -Force native-deps\reblue-XenosRecomp }
+            git clone https://github.com/hedge-dev/XenosRecomp.git native-deps\reblue-XenosRecomp
+            if ($LASTEXITCODE -ne 0) { throw "XenosRecomp clone failed" }
+            git -C native-deps\reblue-XenosRecomp fetch --depth 1 origin $xenosCommit
+            if ($LASTEXITCODE -ne 0) { throw "could not fetch XenosRecomp at $xenosCommit (see patches/native/README.md for the pin)" }
+            git -C native-deps\reblue-XenosRecomp checkout -b ci $xenosCommit
+            if ($LASTEXITCODE -ne 0) { throw "could not check out XenosRecomp at $xenosCommit" }
+            git -C native-deps\reblue-XenosRecomp submodule update --init --recursive --depth 1
+            if ($LASTEXITCODE -ne 0) { throw "XenosRecomp submodules failed to update (thirdparty/smol-v, zstd, xxHash, fmt, dxc-bin)" }
+          }
+          git -C native-deps\reblue-XenosRecomp apply --check --reverse --whitespace=nowarn $xenosPatch 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            "XenosRecomp patch already applied, leaving it alone"
+          } else {
+            git -C native-deps\reblue-XenosRecomp apply --check --whitespace=nowarn $xenosPatch
+            if ($LASTEXITCODE -ne 0) { throw "patch does not apply to XenosRecomp at $xenosCommit : reblue-xenosrecomp.patch" }
+            git -C native-deps\reblue-XenosRecomp apply --whitespace=nowarn $xenosPatch
+            if ($LASTEXITCODE -ne 0) { throw "patch failed to apply: reblue-xenosrecomp.patch" }
+            git -C native-deps\reblue-XenosRecomp add -A
+            git -C native-deps\reblue-XenosRecomp -c user.name="WWE 2K17 CI" -c user.email="wwe2k17-ci@local" commit -q -m "WWE 2K17 CI: XenosRecomp patch"
+            if ($LASTEXITCODE -ne 0) { throw "could not commit the XenosRecomp patch in native-deps\reblue-XenosRecomp" }
+          }
+          if (-not (Test-Path native-deps\reblue-XenosRecomp\XenosRecomp\shader_recompiler.cpp)) { throw "native-deps\reblue-XenosRecomp\XenosRecomp\shader_recompiler.cpp still missing after fetch" }
+          if (-not (Test-Path native-deps\reblue-XenosRecomp\thirdparty\xxHash\xxhash.c)) { throw "xxHash submodule is missing under native-deps\reblue-XenosRecomp\thirdparty (the fetch needs submodule update)" }
+          if (-not (Test-Path native-deps\reblue-XenosRecomp\thirdparty\smol-v\source\smolv.cpp)) { throw "smol-v submodule is missing under native-deps\reblue-XenosRecomp\thirdparty (the fetch needs submodule update)" }
+          if (-not (Test-Path native-deps\reblue-XenosRecomp\thirdparty\dxc-bin\bin\x64\dxc.exe)) { throw "dxc-bin submodule is missing under native-deps\reblue-XenosRecomp\thirdparty (the fetch needs submodule update)" }
+          "reblue-XenosRecomp: $(git -C native-deps\reblue-XenosRecomp rev-parse --short HEAD)"
 
       # Codegen from the Title Update 1.04 image: game_tu/default.xex with
       # the update's default.xexp beside it (the two Decrypt steps above
