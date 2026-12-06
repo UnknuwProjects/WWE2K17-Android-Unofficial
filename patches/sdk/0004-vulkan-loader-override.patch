@@ -1,0 +1,57 @@
+# ReXGlue SDK v0.10.1 patch: let the app supply the Vulkan library (Android custom drivers).
+#
+# The app registers a loader override (SetVulkanLoaderOverride); VulkanInstance::Create asks it first, and a
+# non-null result (a dlopen-style handle exposing vkGetInstanceProcAddr) is used instead of the system loader.
+# Without this patch, android/wwe2k17_android_driver.h's Install() has no definition to link against.
+#
+# Only the loader-override hunks (Session 72), nothing else (no format emulation, no SGSR). The hunks'
+# context was written against ReXGlue v0.10.0; this port's SDK is v0.10.1, so the first SDK
+# build must prove it applies. tools/build-sdk.ps1 only WARNS when a patch does not apply — check its output for
+# "does not apply: 0004-vulkan-loader-override.patch" and do not trust a build that skipped it: the game link
+# would then fail on the undefined SetVulkanLoaderOverride symbol.
+diff --git a/include/rex/ui/vulkan/instance.h b/include/rex/ui/vulkan/instance.h
+--- a/include/rex/ui/vulkan/instance.h
++++ b/include/rex/ui/vulkan/instance.h
+@@ -22,6 +22,11 @@ namespace rex {
+ namespace ui {
+ namespace vulkan {
+ 
++// wwe2k17 patch (Android drivers): the app can supply the Vulkan library: called once per Create before
++// the system loader; a non-null result (a dlopen-style handle exposing vkGetInstanceProcAddr) is used instead of it.
++using VulkanLoaderOverride = void* (*)();
++void SetVulkanLoaderOverride(VulkanLoaderOverride override_fn);
++
+ class VulkanInstance {
+  public:
+   static std::unique_ptr<VulkanInstance> Create(bool with_surface, bool try_enable_validation);
+diff --git a/src/ui/vulkan/vulkan_instance.cpp b/src/ui/vulkan/vulkan_instance.cpp
+--- a/src/ui/vulkan/vulkan_instance.cpp
++++ b/src/ui/vulkan/vulkan_instance.cpp
+@@ -35,3 +35,9 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
++// wwe2k17 patch (Android drivers): the override registered through SetVulkanLoaderOverride (see
++// include/rex/ui/vulkan/instance.h); null until the app registers one.
++VulkanLoaderOverride g_loader_override = nullptr;
++
++void SetVulkanLoaderOverride(VulkanLoaderOverride override_fn) { g_loader_override = override_fn; }
++
+ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
+                                                        const bool try_enable_validation) {
+   std::unique_ptr<VulkanInstance> vulkan_instance(new VulkanInstance());
+@@ -76,7 +82,16 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
+     return nullptr;
+   }
+ #else
+-  loader_loaded = vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader);
++  // wwe2k17 patch (Android drivers): the app's own Vulkan library first (a custom driver).
++  if (g_loader_override) {
++    if (void* handle = g_loader_override()) {
++      vulkan_instance->loader_.Adopt(handle);
++      loader_loaded = true;
++      REXLOG_INFO("Vulkan: using the library the app supplied (custom driver)");
++    }
++  }
++  if (!loader_loaded)
++    loader_loaded = vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader);
+   if (!loader_loaded) {
+     REXLOG_ERROR("Failed to load {}", platform::lib_names::kVulkanLoader);
+     return nullptr;

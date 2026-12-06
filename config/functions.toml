@@ -1,0 +1,150 @@
+# Extra function entry points the recompiler misses (WWE 2K17 + Title Update 1.04, image 0.0.4.1).
+
+[functions]
+
+# First codegen: UnresolvedCall targets reached only by a `b` tail call. Sizes left to the scanner.
+# Round 56: these three are ALREADY TU flat addresses (proven by their own `b` callers) -- do NOT shift them.
+0x826E3558 = { name = "wwe2k17tu_tail_826E3558" }   # b from 0x8262714C
+0x830CA7D0 = { name = "wwe2k17tu_tail_830CA7D0" }   # b from 0x830CA98C
+0x82E0E38C = { name = "wwe2k17tu_tail_82E0E38C" }   # b from 0x82E0E3C8
+
+# Round 56 re-mapping:
+# the round-53 entries listed DISC PE addresses. Codegen reads the TU image flat
+# (VA = image base + file offset), so every entry below is a TU FLAT address:
+#   TU flat = TU PE - 0xD400  (.text shift, TU section table; disc was 0x5400).
+# The `name` keeps the DISC PE symbol (sub_<disc PE>) because src/ references
+# __imp__sub_<disc PE> / sub_<disc PE>; renaming the symbols in src/ is a later
+# round if codegen ever prefers address-derived names. Each line records the
+# disc PE -> TU PE -> TU flat chain and the flat .pdata coverage (all INTERIOR
+# except where noted; none in a gap -- each entry's flat address is verified against the TU image).
+# Sizes left to the scanner, like the three entries above.
+#
+# Exit menu (src/exit_menu.cpp): hooks call the original through __imp__.
+0x82B74DF0 = { name = "sub_82B4A208" }   # ZlibDecompress; disc PE 0x82B4A208 -> TU PE 0x82B821F0; INTERIOR +0x20 into 0x82B74DD0 (size 0x160); interior +0x118 into 0x82B4A0F0 (size 0x200); exit_menu.cpp:54,225
+0x827C87F8 = { name = "sub_827ADE28" }   # GetMenuItemDesc; disc PE 0x827ADE28 -> TU PE 0x827D5BF8; INTERIOR +0x328 into 0x827C84D0 (size 0x570); interior +0x138 into 0x827ADCF0 (size 0x170); exit_menu.cpp:55,304
+0x827C9A70 = { name = "sub_827AF0A0" }   # CheckMenuItemVisible; disc PE 0x827AF0A0 -> TU PE 0x827D6E70; INTERIOR +0x18 into 0x827C9A58 (size 0x158); interior +0x380 into 0x827AED20 (size 0x5B8); exit_menu.cpp:56,318
+0x827CA270 = { name = "sub_827AF8A0" }   # ResolveMenuAction; disc PE 0x827AF8A0 -> TU PE 0x827D7670; INTERIOR +0x68 into 0x827CA208 (size 0xd0); interior +0x60 into 0x827AF840 (size 0xC0); exit_menu.cpp:57,333
+0x827CA550 = { name = "sub_827AFB80" }   # ConfirmCheckAndPopup; disc PE 0x827AFB80 -> TU PE 0x827D7950; INTERIOR +0x120 into 0x827CA430 (size 0x150); interior +0x10 into 0x827AFB70 (size 0x70); exit_menu.cpp:58,340
+0x828A5820 = { name = "sub_8287C738" }   # InitDialogReq; disc PE 0x8287C738 -> TU PE 0x828B2C20; INTERIOR +0x40 into 0x828A57E0 (size 0x178); called directly (REX_EXTERN sub_X, no __imp__); interior +0x68 into 0x8287C6D0 (size 0xA0); exit_menu.cpp:59,369
+0x828A60B0 = { name = "sub_8287CFC8" }   # ShowDialog; disc PE 0x8287CFC8 -> TU PE 0x828B34B0; INTERIOR +0x30 into 0x828A6080 (size 0x78); interior +0x68 into 0x8287CF60 (size 0x110); exit_menu.cpp:60,290
+0x828A7E40 = { name = "sub_8287ED20" }   # EnsureDialogManager; disc PE 0x8287ED20 -> TU PE 0x828B5240; INTERIOR +0x98 into 0x828A7DA8 (size 0xb0); called directly (REX_EXTERN sub_X, no __imp__); interior +0x48 into 0x8287ECD8 (size 0x58); exit_menu.cpp:61,355
+0x828A72B8 = { name = "sub_8287E1D0" }   # PollDialogResult; disc PE 0x8287E1D0 -> TU PE 0x828B46B8; INTERIOR +0x50 into 0x828A7268 (size 0x78); called directly (REX_EXTERN sub_X, no __imp__); interior +0x48 into 0x8287E188 (size 0x158); exit_menu.cpp:62,394
+0x828A73A0 = { name = "sub_8287E2B8" }   # DialogUpdate; disc PE 0x8287E2B8 -> TU PE 0x828B47A0; INTERIOR +0x48 into 0x828A7358 (size 0xd8); interior +0x130 into 0x8287E188 (size 0x158); exit_menu.cpp:63,391
+0x828A6C30 = { name = "sub_8287DB48" }   # GetDialogResult; disc PE 0x8287DB48 -> TU PE 0x828B4030; INTERIOR +0x40 into 0x828A6BF0 (size 0xc0); called directly (REX_EXTERN sub_X, no __imp__); interior +0x40 into 0x8287DB08 (size 0x160); exit_menu.cpp:64,416
+0x828A5878 = { name = "sub_8287C790" }   # ResetDialog; disc PE 0x8287C790 -> TU PE 0x828B2C78; INTERIOR +0x98 into 0x828A57E0 (size 0x178); interior +0x20 into 0x8287C770 (size 0x168); exit_menu.cpp:65,411
+#
+# Universe stories (src/universe_stories.cpp): hooks call the original through __imp__.
+0x82A84048 = { name = "sub_82A59590" }   # IsStoryPlayed; disc PE 0x82A59590 -> TU PE 0x82A91448; INTERIOR +0x50 into 0x82A83FF8 (size 0x210); interior +0x1168 into 0x82A58428 (size 0x30D0); universe_stories.cpp:32,59
+0x82A840A8 = { name = "sub_82A595F0" }   # story+2; disc PE 0x82A595F0 -> TU PE 0x82A914A8; INTERIOR +0xb0 into 0x82A83FF8 (size 0x210); story record byte +2; interior +0x11C8 into 0x82A58428 (size 0x30D0); universe_stories.cpp:33,67
+0x82A84190 = { name = "sub_82A596D8" }   # story+3; disc PE 0x82A596D8 -> TU PE 0x82A91590; INTERIOR +0x198 into 0x82A83FF8 (size 0x210); story record byte +3; interior +0x12B0 into 0x82A58428 (size 0x30D0); universe_stories.cpp:34,72
+# PickStoryNotPlayedYet (round 63 audit): the story picker the
+# three queries above must answer truthfully inside (universe_stories.cpp keeps a thread_local
+# flag while it runs). It was hooked (REX_EXTERN + REX_FUNC, universe_stories.cpp:35,53) but had
+# NO config entry -- the link would fail on __imp__sub_82A7CC20. Hunted like the round-56
+# preflight (8 image-independent fragments, disc PE 0x82A7CC20 -> TU PE 0x82AB4BE0, exactly 1
+# candidate, 8/8; the first 0x60 bytes are instruction-identical modulo bl targets). INTERIOR
+# +0x3d8 into flat 0x82AA7408 (TU PE entry 0x82AB4808, size 0xb30). 0 direct bl callers in either image (vtable-reached).
+0x82AA77E0 = { name = "sub_82A7CC20" }   # PickStoryNotPlayedYet; disc PE 0x82A7CC20 -> TU PE 0x82AB4BE0; INTERIOR +0x3d8 into 0x82AA7408 (size 0xb30); universe_stories.cpp:35,53
+#
+# Framerate (src/framerate_hooks.cpp): hooks call the original through __imp__.
+0x82ABF658 = { name = "sub_82A94AA8" }   # framerate30; disc PE 0x82A94AA8 -> TU PE 0x82ACCA58; INTERIOR +0x4d8 into 0x82ABF180 (size 0x2b80); engine switch to 30 FPS; interior +0x160 into 0x82A94948 (size 0x7438); framerate_hooks.cpp:43,60
+0x82ABF6F8 = { name = "sub_82A94B48" }   # framerate60; disc PE 0x82A94B48 -> TU PE 0x82ACCAF8; INTERIOR +0x578 into 0x82ABF180 (size 0x2b80); engine switch back to 60; interior +0x200 into 0x82A94948 (size 0x7438); framerate_hooks.cpp:44,75
+#
+# Shadows (src/shadows.cpp) and texts (src/text_hooks.cpp) and render wait (src/render_hooks.cpp): hooks call the original through __imp__.
+0x82AF9BB8 = { name = "sub_82ACF100" }   # shadowPass; disc PE 0x82ACF100 -> TU PE 0x82B06FB8; INTERIOR +0x80 into 0x82AF9B38 (size 0x1b8); ring plane shadow pass; interior +0xC8 into 0x82ACF038 (size 0x1E8); shadows.cpp:16,18
+0x82B88508 = { name = "sub_82B5D9B8" }   # inflateStep; disc PE 0x82B5D9B8 -> TU PE 0x82B95908; INTERIOR +0xb8 into 0x82B88450 (size 0x3d0); zlib inflate step (PC texts hook); interior +0x38 into 0x82B5D980 (size 0x490); text_hooks.cpp:32,95
+0x82BDB330 = { name = "sub_82BB0C18" }   # ringPoll; disc PE 0x82BB0C18 -> TU PE 0x82BE8730; INTERIOR +0x58 into 0x82BDB2D8 (size 0xe8); ring poll (render wait/yield); interior +0x348 into 0x82BB08D0 (size 0x450); render_hooks.cpp:63,135
+#
+# D3D functions (src/native/wwe2k17_d3d_names.h maps each name to sub_X): the SvR hooks (src/native/svr_hook.h: SVR_HOOK_AFTER/BEFORE/RESULT) run the original through __imp__ by macro expansion, so the literal __imp__sub_X never appears at the use site -- but the reference is real, and the link needs the body. D3DDevice_Swap is also hooked raw in the non-SVR build (src/render_hooks.cpp:214) and SetTexture in src/movie_bind_log.cpp:50.
+0x82BD09F8 = { name = "sub_82BA5C10" }   # VB_Unlock; disc PE 0x82BA5C10 -> TU PE 0x82BDDDF8; INTERIOR +0x80 into 0x82BD0978 (size 0x1a8); D3DVertexBuffer_Unlock; interior +0x280 into 0x82BA5990 (size 0x3D8); svr_geometry.cpp:471
+0x82BD1BA8 = { name = "sub_82BA6DC0" }   # IB_Unlock; disc PE 0x82BA6DC0 -> TU PE 0x82BDEFA8; INTERIOR +0x548 into 0x82BD1660 (size 0xa88); D3DIndexBuffer_Unlock; interior +0x170 into 0x82BA6C50 (size 0x3C8); svr_geometry.cpp:472
+0x82BD3C20 = { name = "sub_82BA8E58" }   # SetTexture; disc PE 0x82BA8E58 -> TU PE 0x82BE1020; INTERIOR +0x90 into 0x82BD3B90 (size 0x310); D3DDevice_SetTexture; interior +0x2C0 into 0x82BA8B98 (size 0x350); state.cpp:356, movie_bind_log.cpp:34,50
+0x82BD5288 = { name = "sub_82BAAB70" }   # Resolve; disc PE 0x82BAAB70 -> TU PE 0x82BE2688; INTERIOR +0x28 into 0x82BD5260 (size 0x208); D3DDevice_Resolve; interior +0x378 into 0x82BAA7F8 (size 0x480); draw.cpp:940
+0x82BD60B0 = { name = "sub_82BAB998" }   # SetPixelShader; disc PE 0x82BAB998 -> TU PE 0x82BE34B0; INTERIOR +0x138 into 0x82BD5F78 (size 0x190); D3DDevice_SetPixelShader; interior +0xD0 into 0x82BAB8C8 (size 0x120); state.cpp:354
+0x82BD4E58 = { name = "sub_82BABBA0" }   # SetVertexShader; disc PE 0x82BABBA0 -> TU PE 0x82BE2258; INTERIOR +0x130 into 0x82BD4D28 (size 0x180); D3DDevice_SetVertexShader; interior +0xA0 into 0x82BABB00 (size 0x128); state.cpp:353
+0x82BD64D0 = { name = "sub_82BABDB8" }   # SetVertexDeclaration; disc PE 0x82BABDB8 -> TU PE 0x82BE38D0; INTERIOR +0x3c8 into 0x82BD6108 (size 0x690); D3DDevice_SetVertexDeclaration; interior +0x60 into 0x82BABD58 (size 0x138); state.cpp:355
+0x82BD65D8 = { name = "sub_82BABEC0" }   # CreateVertexDeclaration; disc PE 0x82BABEC0 -> TU PE 0x82BE39D8; INTERIOR +0x4d0 into 0x82BD6108 (size 0x690); D3DDevice_CreateVertexDeclaration; interior +0x30 into 0x82BABE90 (size 0x120); shader.cpp:85
+0x82BD5260 = { name = "sub_82BAC1D0" }   # CreatePixelShader; disc PE 0x82BAC1D0 -> TU PE 0x82BE2660; START +0x0 into 0x82BD5260 (size 0x208); D3DDevice_CreatePixelShader; interior +0x18 into 0x82BAC1B8 (size 0x138); shader.cpp:87
+0x82BD6AD0 = { name = "sub_82BAC3B8" }   # CreateVertexShader; disc PE 0x82BAC3B8 -> TU PE 0x82BE3ED0; INTERIOR +0x338 into 0x82BD6798 (size 0x560); D3DDevice_CreateVertexShader; interior +0xC8 into 0x82BAC2F0 (size 0x130); shader.cpp:86
+0x82BD6C10 = { name = "sub_82BAC4F8" }   # EndVertices; disc PE 0x82BAC4F8 -> TU PE 0x82BE4010; INTERIOR +0x478 into 0x82BD6798 (size 0x560); D3DDevice_EndVertices; interior +0x8 into 0x82BAC4F0 (size 0x118); draw.cpp:938
+0x82BD6C20 = { name = "sub_82BAC508" }   # BeginVertices; disc PE 0x82BAC508 -> TU PE 0x82BE4020; INTERIOR +0x488 into 0x82BD6798 (size 0x560); D3DDevice_BeginVertices; interior +0x18 into 0x82BAC4F0 (size 0x118); draw.cpp:937
+0x82BD4D80 = { name = "sub_82BAC9C8" }   # DrawIndexedVertices; disc PE 0x82BAC9C8 -> TU PE 0x82BE2180; INTERIOR +0x58 into 0x82BD4D28 (size 0x180); D3DDevice_DrawIndexedVertices; interior +0x120 into 0x82BAC8A8 (size 0x128); draw.cpp:935
+0x82BD9878 = { name = "sub_82BAF3F0" }   # SetScissorRect; disc PE 0x82BAF3F0 -> TU PE 0x82BE6C78; INTERIOR +0x90 into 0x82BD97E8 (size 0x230); D3DDevice_SetScissorRect; interior +0x4A8 into 0x82BAEF48 (size 0xA88); state.cpp:351
+# SetStreamSource / SetIndices (round 63 audit): both were hooked
+# (REX_HOOK, state.cpp:367-368) but had NO config entry -- the link would fail on
+# __imp__sub_82BAF538 / __imp__sub_82BAF6E0. Hunted like the round-56 preflight (8
+# image-independent fragments each, exactly 2 candidates each -- the D3D template code exists twice
+# in TU, a 0x82be.... copy and a 0x82c2.... twin, same as the round-56 BeginVertices twin). The
+# 0x82be.... copy is the real one: it sits at the same block shift as its immediate neighbour
+# SetScissorRect (disc -> TU +0x37888 for all three: 0x82BAF3F0 -> 0x82BE6C78, 0x82BAF538 ->
+# 0x82BE6DC0, 0x82BAF6E0 -> 0x82BE6F68), and the two stay 0x1A8 apart in both images. 0 direct bl
+# callers in either image (vtable-reached). Present / SynchronizeToPresentationInterval are in
+# src/native/wwe2k17_d3d_names.h but have no hook use site, so they stay unlisted on purpose.
+0x82BD99C0 = { name = "sub_82BAF538" }   # SetStreamSource; disc PE 0x82BAF538 -> TU PE 0x82BE6DC0; INTERIOR +0x1d8 into 0x82BD97E8 (size 0x230); D3DDevice_SetStreamSource; interior +0x5f0 into 0x82BAEF48 (size 0xA88); state.cpp:367
+0x82BD9B68 = { name = "sub_82BAF6E0" }   # SetIndices; disc PE 0x82BAF6E0 -> TU PE 0x82BE6F68; INTERIOR +0x8 into 0x82BD9B60 (size 0x170); D3DDevice_SetIndices; interior +0x798 into 0x82BAEF48 (size 0xA88); state.cpp:368
+0x82BD4ED0 = { name = "sub_82BAFE68" }   # SetRenderTarget; disc PE 0x82BAFE68 -> TU PE 0x82BE22D0; INTERIOR +0x28 into 0x82BD4EA8 (size 0xd8); D3DDevice_SetRenderTarget; interior +0x58 into 0x82BAFE10 (size 0x120); state.cpp:348
+0x82BDA910 = { name = "sub_82BB01F8" }   # SetDepthStencilSurface; disc PE 0x82BB01F8 -> TU PE 0x82BE7D10; INTERIOR +0x218 into 0x82BDA6F8 (size 0x280); D3DDevice_SetDepthStencilSurface; interior +0xA0 into 0x82BB0158 (size 0x140); state.cpp:349
+0x82BDCBA0 = { name = "sub_82BB2488" }   # Swap; disc PE 0x82BB2488 -> TU PE 0x82BE9FA0; INTERIOR +0x28 into 0x82BDCB78 (size 0xc8); D3DDevice_Swap; interior +0x270 into 0x82BB2218 (size 0x310); device.cpp:273, render_hooks.cpp:65,214
+0x82BDE698 = { name = "sub_82BB3F80" }   # Clear; disc PE 0x82BB3F80 -> TU PE 0x82BEBA98; INTERIOR +0xf8 into 0x82BDE5A0 (size 0x260); D3DDevice_Clear; interior +0x590 into 0x82BB39F0 (size 0x690); device.cpp:272
+#
+# Round 56 cheats, route A: the round-46 cheat design calls
+# these through REX_EXTERN (__imp__) or hooks the original through __imp__,
+# so each needs a codegen body. All eight are INTERIOR in TU flat coords
+# (enclosing start + offset per line). Not listed here, with reasons (see the
+# round-53 report §4 and the round-55 report): cap 0x825411E0 (proven constant 3,
+# the host uses the literal), decrement 0x82541428 and meter fill 0x82544230 (the
+# game calls them internally; the design never calls them from host code), state
+# match 0x8250BD88, validator 0x82527560, add-N loop 0x82544150, reversal gate
+# 0x8250BB10 and reversal helper 0x825399A8 (game-internal callers only), move
+# starter 0x824ED500 and executor sites 0x82550468/0x825505A0 (never called or
+# hooked, only read as `lr` filter values). The tick (0x82545558) was left out
+# in round 53 as speculative; round 59 lists it below.
+#
+# Infinite Finisher: setter + increment (tick calls), getter + has-stock (read-back).
+0x82553B18 = { name = "sub_82541300" }   # stock setter (clamps [0, cap]); tick calls; disc PE 0x82541300 -> TU PE 0x82560F18; INTERIOR +0x128 into 0x825539F0 (size 0x220)
+0x82556910 = { name = "sub_825440B8" }   # stock increment; tick calls; disc PE 0x825440B8 -> TU PE 0x82563D10; INTERIOR +0x1d8 into 0x82556738 (size 0x270)
+0x82553AA0 = { name = "sub_82541288" }   # stock getter (read-back); disc PE 0x82541288 -> TU PE 0x82560EA0; INTERIOR +0xb0 into 0x825539F0 (size 0x220)
+0x82553BB0 = { name = "sub_82541398" }   # has-stock test (read-back); disc PE 0x82541398 -> TU PE 0x82560FB0; INTERIOR +0x1c0 into 0x825539F0 (size 0x220)
+#
+# Infinite Signature: setter (tick calls), getter + full test (read-back).
+0x82553D60 = { name = "sub_82541548" }   # meter setter; tick calls; disc PE 0x82541548 -> TU PE 0x82561160; INTERIOR +0x150 into 0x82553C10 (size 0x1b8)
+0x82553CE8 = { name = "sub_825414D0" }   # meter getter (read-back); disc PE 0x825414D0 -> TU PE 0x825610E8; INTERIOR +0xd8 into 0x82553C10 (size 0x1b8)
+0x82553DD8 = { name = "sub_825415C0" }   # meter-full test (read-back); disc PE 0x825415C0 -> TU PE 0x825611D8; INTERIOR +0x10 into 0x82553DC8 (size 0x290)
+#
+# Auto Reverse: hook the interaction test, hook body calls the original through __imp__.
+0x825CC098 = { name = "sub_825B94D0" }   # reversal interaction test; hook calls the original through __imp__; disc PE 0x825B94D0 -> TU PE 0x825D9498; INTERIOR +0x3f0 into 0x825CBCA8 (size 0xe98)
+#
+# The momentum tick (round 59): the cheat hook (src/cheats_tick.h)
+# calls the original through __imp__ and then the setters. INTERIOR +0x110 into 0x82557BD8
+# (size 0x248), not in a gap. BUT the body ends at flat 0x82557EE8, 0xC8 past the entry's end
+# (entry ends 0x82557E20): interior entries seal at link time when their bodies fit the entry,
+# so sealing this spanning shape is unproven until the first codegen run (same caveat class as
+# the music formatter). If the link fails on __imp__sub_82545558, that shape
+# is the first suspect. Cadence is unproven statically (one bl caller, 0x82566A94); the probe
+# cvar wwe2k17_cheat_probe proves it on the phone.
+0x82557CE8 = { name = "sub_82545558" }   # momentum tick; hook calls the original through __imp__; disc PE 0x82545558 -> TU PE 0x825650E8; INTERIOR +0x110 into 0x82557BD8 (size 0x248); body ends +0x310 (overhang 0xC8 past the entry end)
+#
+# Music mute (round 58): the formatter the music builder calls with the
+# Play_MUS_%04d_%02d_%01d_0 template. The hook (src/music_mute.h) calls the original through __imp__.
+# .pdata coverage in TU flat coords: INTERIOR +0x50 into 0x8299E300 (size 0x60) -- not in a gap, so the
+# BUT the body [0x829AB750, 0x829AB7D4) crosses the entry's end
+# (entry ends +0x60, body ends +0xD4): interior entries seal at link time when their bodies fit
+# the entry, so sealing this spanning shape is unproven until the first codegen run. If the link fails on
+# __imp__sub_829740B8, that shape is the first suspect. Not listed: the poster sub_82955478 (never called
+# or hooked from host code; it has exactly 2 callers, both in the builder) and the builder
+# head/continuation (vtable-called, never called or hooked from host code). The stop dispatcher below
+# (round 61) is listed: it is hooked now.
+0x8299E350 = { name = "sub_829740B8" }   # music event-name formatter; hook calls the original through __imp__; disc PE 0x829740B8 -> TU PE 0x829AB750; INTERIOR +0x50 into 0x8299E300 (size 0x60); body spans past the entry end (ends +0xD4)
+#
+# Music stop dispatcher (round 61): the function that posts
+# Play_Stop_Entrance_Music / ..._Short through a vtable call when an entrance ends. The hook
+# (src/music_player.h) calls the original through __imp__ and stops the staged song when its filter
+# says a stop block ran: (r31 - r29) == 0 (Stop block, TU PE 0x82495368) or == 100 (Stop_Short block,
+# TU PE 0x8249531c), behind r31 <= 0x000CAC88 with r31 != 0x000CAC88 (the GENERATEMUSIC case).
+# .pdata coverage in TU flat coords: START 0x82487EF0 (size 0x188) -- the normal, safest shape. BUT
+# the entry's body reaches into the following .pdata entries (the head branches on the caller's cr6 to
+# 0x824954B4 / 0x82495504, which the hook cannot read), so a command handled by a continuation whose
+# (r31 - r29) happens to be 0 or 100 would stop the song early; the probe log records every entry so
+# the first phone run proves or refutes the filter. If the link fails on __imp__sub_82475E08, that
+# spanning shape is the first suspect.
+0x82487EF0 = { name = "sub_82475E08" }   # music stop dispatcher; hook calls the original through __imp__; disc PE 0x82475E08 -> TU PE 0x824952F0; START (size 0x188); body reaches into the following entries (cr6 continuations)

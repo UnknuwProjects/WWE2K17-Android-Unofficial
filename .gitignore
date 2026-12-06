@@ -1,0 +1,33 @@
+# Game files (never in Git): bring your own copy of WWE 2K17 (Xbox 360) and its Title Update 1.04
+*.iso
+*.xex
+*.xexp
+*.xcp
+/game/
+/game_tu/
+/game_data/
+tu0000*
+
+# ReXGlue SDK release (downloaded by tools\setup.ps1) and generated code
+/sdk/
+/generated/*
+!/generated/rexglue.cmake
+
+# Build products, logs, dumps
+/out/
+/build/
+/dist/
+/work/
+/logs/
+*.log
+*.dmp
+CMakeUserPresets.json
+/userdata/
+
+launcher/bin/
+launcher/obj/
+launcher/dist/
+*.exe
+launcher_art/
+__pycache__/
+/native-deps/

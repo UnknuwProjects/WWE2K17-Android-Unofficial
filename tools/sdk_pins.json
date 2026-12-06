@@ -1,0 +1,42 @@
+{
+  "about": "Pinned ReXGlue SDK builds and the Android toolchain (our own data, no game content). The pin list is what tools\\android\\build_apk.ps1 -Release compares the Android SDK install against: the install's out\\android\\sdk-install-arm64\\sdk_commit.txt must name the last pin's sdk_commit with no uncommitted tracked edits, so the APK and the PC exe never carry different SDK code. Newest entry last. A pin is added after a real SDK build, never by hand: the SDK commit is the rev-parse HEAD of thirdparty\\rexglue-sdk-src (branch android) as stamped by tools\\android\\build_sdk_android.ps1, and the file hashes are the built librexruntime.so / librexgpu-xenos.so (Android arm64). 2K17 has one game library and no stream variants, and the PC build (tools\\build.ps1) does not enforce DLL pins yet, so the files list is empty until that check exists.",
+  "android_sdk": {
+    "build_tools_version": "36.0.0",
+    "installed_by": ".github/workflows/android.yml (Android SDK packages step); tools\\android\\env.ps1 expects the same versions on a dev machine",
+    "min_sdk": 28,
+    "ndk_version": "29.0.14206865",
+    "packages": [
+      "platform-tools",
+      "build-tools;36.0.0",
+      "platforms;android-36",
+      "ndk;29.0.14206865"
+    ],
+    "platform": "android-36",
+    "target_sdk": 36
+  },
+  "pins": [
+    {
+      "built": null,
+      "date": null,
+      "files": [],
+      "id": "pin-unbuilt",
+      "note": "Replace this entry with the first real pin after the first SDK build. The PC SDK build is tools\\build-sdk.ps1 (tag v0.10.1 + patches\\sdk, installed to sdk\\rexglue-install); the Android SDK build is tools\\android\\build_sdk_android.ps1 (branch android, installed to out\\android\\sdk-install-arm64). Both must be built from the same SDK commit, or build_apk.ps1 -Release refuses.",
+      "patch": "patches\\sdk\\0001-null-gpu.patch, 0002-timer-queue-sleep.patch, 0003-cvar-toml-escape.patch, 0004-vulkan-loader-override.patch (applied by tools\\build-sdk.ps1 to the PC checkout sdk\\rexglue-src and by the workflow's Prepare step to the Android checkout thirdparty\\rexglue-sdk-src, then a local commit records them)",
+      "patch_match": "verified 2026-12-05 (round 32 preflight): all four patches apply cleanly to upstream tag v0.10.1 (commit bd833a2a) — git apply --check against a sparse checkout. The 0004 v0.10.0-context risk in the patch header is disproven. Still unproven: the full SDK build with the patches.",
+      "sdk_branch": "android",
+      "sdk_commit": "0000000000000000000000000000000000000000",
+      "sdk_source": "github.com/rexglue/rexglue-sdk (tag v0.10.1), thirdparty\\rexglue-sdk-src, branch android",
+      "sdk_tag": "v0.10.1",
+      "verified": "not built yet: no SDK install, no sdk_commit.txt, no file hashes. This entry is a placeholder so build_apk.ps1 -Release fails with a clear message instead of shipping an unpinned build."
+    }
+  ],
+  "schema": 1,
+  "toolchain": {
+    "cmake": "3.25+",
+    "jdk": "Temurin 17 (actions/setup-java, java-version 17)",
+    "llvm": "20+ (winget LLVM.LLVM on the runner; tools\\env.ps1 rejects an older Clang)",
+    "ninja": "beside CMake or on PATH",
+    "python": "3.12 (actions/setup-python)",
+    "visual_studio": "2022 17.x (windows-2022 runner; windows-latest ships VS 2026, which the workflow's VS query cannot see)"
+  }
+}

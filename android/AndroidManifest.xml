@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WWE 2K17 Android port: the app manifest. Package
+     com.unknuw.wwe2k17.unofficial, label WWE 2K17, icon
+     @mipmap/ic_launcher (assets/launcher + android/res).
+     Built without Gradle (javac/d8/aapt2/apksigner).
+     The TouchEditActivity (move-the-controls screen) is declared
+     below. The Arena Viewer and the tron export service are not
+     declared here.
+     android:debuggable is set in development builds only: the build
+     script adds it (run-as, lldb and simpleperf need it).
+     INTERNET: the launcher's update check only (GitHub's latest-release
+     address, once the repo is public). configChanges lists every change
+     a running game must survive: SDL cannot rebuild an activity under
+     a game. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.unknuw.wwe2k17.unofficial"
+    android:installLocation="auto">
+
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+
+    <!-- Vulkan 1.2 (0x402000); optional so the store / installer does not filter by it. -->
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x402000" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
+    <!-- Rumble on the phone and the touch controls' vibrate-on-press. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The launcher's self-update hands the downloaded APK to Android's installer (the player still taps
+         Install; the first time they allow installs from this app). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- The player's files (saves, mods, DLC, the game folder, photos) in a folder they can reach:
+         0/WWE2K17 or one they pick on the launcher's SAVES page. The game opens files by path, so that folder needs All files
+         access on Android 11+ (asked only when the player chooses a shared folder) and the storage permission on Android 9 / 10.
+         Without it the launcher says so and PLAY waits. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+
+    <application
+        android:label="WWE 2K17"
+        android:icon="@mipmap/ic_launcher"
+        android:isGame="true"
+        android:appCategory="game"
+        android:extractNativeLibs="true"
+        android:hasCode="true"
+        android:allowBackup="false"
+        android:hasFragileUserData="true"
+        android:requestLegacyExternalStorage="true"
+        android:enableOnBackInvokedCallback="true"
+        android:hardwareAccelerated="true">
+
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="true"
+            android:label="WWE 2K17"
+            android:screenOrientation="fullUser"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.NoTitleBar"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|colorMode|fontWeightAdjustment|grammaticalGender|mcc|mnc|touchscreen">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".GameActivity"
+            android:process=":game"
+            android:exported="true"
+            android:label="WWE 2K17"
+            android:screenOrientation="sensorLandscape"
+            android:launchMode="singleTask"
+            android:resizeableActivity="false"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|colorMode|fontWeightAdjustment|grammaticalGender|mcc|mnc|touchscreen" />
+
+        <!-- The launcher's MOVE THE CONTROLS screen (the touch controls' edit mode), the launcher's process. -->
+        <activity
+            android:name=".TouchEditActivity"
+            android:exported="false"
+            android:label="WWE 2K17"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|colorMode|fontWeightAdjustment|grammaticalGender|mcc|mnc|touchscreen" />
+
+        <provider
+            android:name=".FileShareProvider"
+            android:authorities="com.unknuw.wwe2k17.unofficial.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

@@ -1,0 +1,235 @@
+# WWE 2K17 music slot map (draft, round 60) — stock table + staged-song range
+# Source: MEMU leaf 00000006.bin of pac/misc05_save_p40.pac (TU, 160 records, SHA-256 397ca0ec...f8eb5)
+# joined to tools/sweep_music_events_2k17.py output (233 Play_MUS_* events, 225 with media+duration)
+# Columns: key music_id var mode char_id event_hash media_id duration_s status name | theme
+# status: proven = MEMU row + event + media + duration all agree; unknown-no-event = MEMU row with no Play_MUS_* event in any parsed bank; event-only = real bank event (song-length media in bank 0xe85dda21) with no MEMU row, owner unknown offline
+# Staged songs (round 38 §4 design, now grounded): ids 6001+ — no stock event uses 6000-6999 (sweep over id 0..9999 found none there), so staged ids never collide with stock.
+# This file is a DRAFT for the player round: the mute hook (src/music_mute.h) needs only the event name, not this file.
+0	9001	0	0	-	-		-	unknown-no-event	What About the Rest of Us (feat. Rico Love) | Action Bronson & Joey Bada$$
+1	9013	0	0	-	-		-	unknown-no-event	Come Down | Anderson .Paak
+2	9002	0	0	-	-		-	unknown-no-event	We Don't Have to Dance | Andy Black
+3	9003	0	0	-	-		-	unknown-no-event	This Time | Axwell /\ Ingrosso
+4	9004	0	0	-	-		-	unknown-no-event	Paranoid | Black Sabbath
+5	9005	0	0	-	-		-	unknown-no-event	Run | Bring Me The Horizon
+6	9006	0	0	-	-		-	unknown-no-event	Drone | FIDLAR
+7	9007	0	0	-	-		-	unknown-no-event	Lockjaw (feat. Kodak Black) | French Montana
+8	9008	0	0	-	-		-	unknown-no-event	We Run (feat. French Montana, Wale, & Raekwon) | iSHi
+9	9009	0	0	-	-		-	unknown-no-event	Bad Boy for Life | P. Diddy, Black Rob & Mark Curry
+10	9012	0	0	-	-		-	unknown-no-event	Out of Control | Travis Barker & Yelawolf
+11	9010	0	0	-	-		-	unknown-no-event	Ride | Twenty One Pilots
+12	9011	0	0	-	-		-	unknown-no-event	We Made It (feat. Lil Eddie) | Yellow Claw
+13	100	0	0	100	eabfe8f6	10290d52	123.9	proven	THE ROCK | Electrifying
+14	102	0	0	102	474f7fec	8b1ce81	100.6	proven	TRIPLE H | The Game
+15	103	0	0	103	1a66d287	2b536086	91.4	proven	UNDERTAKER | Rest In Peace
+16	104	0	0	104	ec5fe60a	120b663c	103.1	proven	CHRIS JERICHO | Break The Walls Down
+17	107	0	0	107	3e52539b	1ca3e8b0	120.7	proven	KANE | Veil of Fire
+18	125	0	0	125	ae45efa3	36e74340	160.6	proven	BIG SHOW | Crank It Up
+19	139	0	0	139	e6544d52	26a5b229	133.5	proven	JOHN CENA | The Time is Now
+20	152	0	0	152	df1b39bd	c6473a4	95.7	proven	SHANE McMAHON | Here Comes the Money
+21	161	0	0	161	f8a2d96b	3b63a81c	117.2	proven	RANDY ORTON | Voices
+22	179	0	0	179	cf64280e	15c5f67a	125.0	proven	MARK HENRY | Some Bodies Gonna Get It (Three 6 Mafia)
+23	218	0	0	218	dac608f6	2bcd303d	154.1	proven	THE MIZ | I Came to Play (with Intro)
+24	219	0	0	219	25c11731	f37c38f	114.7	proven	ZACK RYDER | Radio
+25	267	0	0	267	bb0a3bb8	2ef228dd	119.4	proven	JACK SWAGGER | Patriot
+26	272	0	0	272	915e2cb2	2d49e2b3	122.8	proven	R-TRUTH | What's Up?
+27	275	0	0	275	9942e40f	13045482	107.0	proven	DOLPH ZIGGLER | Here to Show the World
+28	277	0	0	277	b30ff259	13b72a65	138.6	proven	GOLDUST | Gold-Lust
+29	279	0	0	279	e8a8f96b	93f58cb	78.1	proven	SHEAMUS | Hellfire
+30	282	0	0	282	adbfe031	8dcbd42	130.2	proven	TYSON KIDD | Right Here, Right Now
+31	322	0	0	322	8b9effd4	999e82	88.9	proven	ALBERTO DEL RIO | Realeza
+32	324	0	0	324	9146bd12	d4ef42c	117.7	proven	DANIEL BRYAN | Flight Of The Valkyries
+33	339	0	0	339	b5983eac	8e76c53	103.9	proven	HEATH SLATER | More Than One Man
+34	343	0	0	343	6d3df1bd	3a75a19f	114.7	proven	BROCK LESNAR | Next Big Thing
+35	359	0	0	359	7591d486	34d624f	150.9	proven	CESARO | Swiss Made
+36	367	0	0	367	04733137	3e5378f	95.0	proven	DEAN AMBROSE | Retaliation
+37	368	0	0	368	74770552	15f61064	119.8	proven	ROMAN REIGNS | The Truth Reigns
+38	369	0	0	369	1091e36d	2612061f	94.1	proven	SETH ROLLINS | The Second Coming
+39	370	0	0	370	cc750b9b	1662a542	106.2	proven	DARREN YOUNG | Making Moves
+40	371	0	0	371	53e84140	1662a542	106.2	proven	TITUS O'NEIL | Making Moves
+41	385	0	0	385	3022f383	3175b7b5	149.0	proven	FANDANGO | ChaChaLaLa
+42	397	0	0	397	c01e56bc	1f6715f6	95.5	proven	CURTIS AXEL | Reborn
+43	400	0	0	400	c226a53d	12c4dea4	144.4	proven	ERICK ROWAN | Sheepherder
+44	401	0	0	401	80c03f62	9a3078f	71.0	proven	LUKE HARPER | Swamp Gas
+45	422	0	0	422	8e0a9ae9	39a86f85	121.4	proven	NEVILLE | Break Orbit
+46	424	0	0	424	0329e6b3	3f9a003a	102.6	proven	RUSEV | Рев на лъвът (Roar of the Lion)
+47	425	0	0	425	8e33faf8	131d6cfa	110.5	proven	BO DALLAS | Shoot For The Stars
+48	429	0	0	429	f2d14e8c	3141fe41	91.4	proven	SAMI ZAYN | Worlds Apart
+49	570	0	0	570	888bb66d	3da18e83	70.6	proven	STARDUST | Written in the Stars
+50	578	0	0	578	cd7d82b5	5c5755a	88.9	proven	KEVIN OWENS | Fight
+51	581	0	0	581	2d8a735d	315a9161	107.1	proven	TYLER BREEZE | #MMMGORGEOUS
+52	610	0	0	610	a43c0b42	853eb28	120.8	proven	AJ STYLES | Phenomenal
+53	147	0	0	147	7351c1ef	8155a69	148.3	proven	STEPHANIE McMAHON | Welcome to the Queendom
+54	290	0	0	290	ce5343e6	16d9f2f2	109.8	proven	NATALYA | New Foundation
+55	297	0	0	297	5f62018b	1cf7a7b3	83.4	proven	ALICIA FOX | Pa-Pa-Pa-Pa-Party
+56	299	0	0	299	688a8879	1e0d404f	125.6	proven	TAMINA | Tropical Storm
+57	355	0	0	355	f6541672	cb36047	83.5	proven	NAOMI | Amazing
+58	386	0	0	386	816a55d2	2b52b03d	107.5	proven	BRIE BELLA | Beautiful Life
+59	387	0	0	387	1d8533ed	3c9a975d	296.4	proven	NIKKI BELLA | You Can Look (But You Can't Touch)
+60	389	0	0	389	116681b7	298d6e39	121.0	proven	SUMMER RAE | Rush of Power
+61	434	0	0	434	4b3cc9f2	1b2bad4	126.7	proven	PAIGE | Stars in the Night
+62	435	0	0	435	fd77300d	2f20a075	74.0	proven	EMMA | Real Deal
+63	518	0	0	518	2f6df323	385b9bbf	119.5	proven	EVA MARIE | Time to Rise
+64	611	0	0	611	73a8241d	33ed5259	124.9	proven	BECKY LYNCH | Celtic Invasion
+65	612	0	0	612	49452778	3925cdc3	113.3	proven	CHARLOTTE | Recognition
+66	613	0	0	613	be3b1333	1b47c87a	123.0	proven	SASHA BANKS | Sky's The Limit
+67	101	0	0	101	35baf731	3c9d1b70	112.2	proven	STONE COLD | Hell Frozen Over
+68	101	1	0	101	ac707660	1eb3bc3c	123.8	proven	STONE COLD | I Won't Do What You Tell Me
+69	108	0	0	108	e713cbae	3bb43d50	110.8	proven	BOOKER T | Rap Sheet
+70	115	0	0	115	1d607150	1ee5496d	78.2	proven	MR. McMAHON | No Chance In Hell
+71	119	0	0	119	5d4c63f4	24eb0e7b	60.3	proven	ANDRE THE GIANT | Ave Satanus
+72	130	0	0	130	c760f7b5	5e6b238	107.6	proven	RIC FLAIR | Also Sprach Zarathustra
+73	145	1	0	145	57c21248	2a4c2d46	113.7	proven	SHAWN MICHAELS | Sexy Boy
+74	146	0	0	146	857b10d4	31e09daa	104.4	proven	RICK RUDE | The Stripper
+75	177	0	0	177	0e5f58a0	2f6b15e5	108.5	proven	BRET HART | Hitman
+76	180	0	0	180	5d93e8be	2f6b15e5	108.5	proven	JIM NEIDHART | Hitman
+77	193	0	0	193	bf66960e	2495478	156.4	proven	MR. PERFECT | Perfection
+78	209	0	0	209	9a02f5bc	37bace49	87.3	proven	DUSTY RHODES | Common Man Boogie
+79	210	2	0	210	-		-	unknown-no-event	UNDERTAKER '00 | Rollin' (Limp Bizkit)
+80	212	0	0	212	855b9e24	2f8e1068	48.9	proven	BRITISH BULLDOG | Rule Brittania
+81	232	0	0	232	2eb86496	371d9f34	74.4	proven	RANDY SAVAGE | Pomp and Circumstance
+82	238	0	0	238	50f5bc44	b7fffad	119.7	proven	BIG BOSS MAN | Hard Times
+83	245	0	0	245	b9dceefc	f526c1	79.6	proven	CACTUS JACK | Whole Lotta Groove
+84	246	0	0	246	26e03dc1	10d794bc	101.8	proven	MANKIND | Wreck
+85	247	0	0	247	5280b506	34d56bcc	123.9	proven	DUDE LOVE | Dude Love
+86	254	0	0	254	faa00236	247e2c03	106.8	proven	ULTIMATE WARRIOR | Unstable
+87	334	0	0	334	29ef4bd3	320af1b2	116.8	proven	RAZOR RAMON | Bad Boy
+88	336	0	0	336	e53f28bd	1a36a92e	162.2	proven	RICKY STEAMBOAT | Opening Ceremony
+89	337	0	0	337	a3d8c2e2	3e9a7a79	63.2	proven	VADER | Mastodon
+90	344	0	0	344	8b9d05e4	29ae9bc	96.6	proven	THE ROCK '01 | If You Smell
+91	344	1	0	344	1b3a4f35	19884b03	136.4	proven	THE ROCK '97 | Power (aka Nation of Domination)
+92	345	0	0	345	5d80dbff	1bd59ba2	123.0	proven	HUNTER HEARST HELMSLEY | Blue Blood
+93	346	0	0	346	dd5b536e	38c77f5a	106.3	proven	UNDERTAKER '91 | Funeral March
+94	346	1	0	346	2cf9caff	2bdf05b9	127.8	proven	UNDERTAKER '98 | Dark Side
+95	346	2	0	346	bd30186c	18997c5f	157.5	proven	UNDERTAKER '99 | Dark Side (Ministry)
+96	347	0	0	347	79c28289	2a1f298	94.4	proven	CHRIS JERICHO '01 | Break Down the Walls
+97	348	0	0	348	12037700	2b8197ce	118.2	proven	KANE '98 | Burned
+98	351	0	0	351	1883ea7e	e4dff6b	87.4	proven	BIG SHOW '00 | Big (1999 Version)
+99	392	0	0	392	86c5916b	271ef4a1	120.4	proven	JAKE ROBERTS '91 | Trust Me
+100	392	1	0	392	f63932ba	e535151	117.5	proven	JAKE ROBERTS '96 | Snake Bit
+101	395	0	0	395	aeba15c6	30e7b936	128.8	proven	DIESEL | Diesel Blues
+102	402	0	0	402	06d6c853	162d28bb	106.8	proven	LEX LUGER | Slammer
+103	403	0	0	403	cc380918	2b759761	104.7	proven	BAM BAM BIGELOW | Skank
+104	404	0	0	404	ceab3609	2eca2f2e	106.1	proven	DIAMOND DALLAS PAGE | Diamonds
+105	409	0	0	409	3790214a	399afc18	85.4	proven	STING '99 | Sting Theme
+106	410	0	0	410	3673591c	2dd4f285	78.0	proven	STING '91 | Turbo Charged
+107	423	0	0	423	92959a4e	9cc90b9	103.8	proven	JBL | Longhorn
+108	442	0	0	442	a535482f	3720838b	108.9	proven	CHRISTIAN | Just Close Your Eyes
+109	444	0	0	444	726de76d	8c75ba4	92.4	proven	EDGE | Metalingus
+110	513	0	0	513	2d47a15a	36d40555	102.5	proven	STING | Out From the Shadows
+111	555	0	0	555	94c4dba8	3d2dbc33	126.3	proven	BRIAN PILLMAN | Ticking Timebomb
+112	562	0	0	562	44cecf96	6b09762	86.3	proven	RIKISHI | Bad Man
+113	595	0	0	595	139664d4	3fe693d2	160.7	proven	TATSUMI FUJINAMI | Chasing The Dragon
+114	124	0	0	124	dd806b68	3e645137	84.9	proven	LITA | LoveFuryPassionEnergy
+115	126	0	0	126	68315e72	1f6ac91a	135.6	proven	TRISH STRATUS | Time to Rock & Roll
+116	584	0	0	584	5d7f7c0e	c74363e	95.7	proven	ALUNDRA BLAYZE | Blayze of Glory
+117	573	0	0	573	bc5be248	9a3e475	76.1	proven	BARON CORBIN | Superhuman
+118	576	0	0	576	bb53172f	317d857d	138.0	proven	FINN BÁLOR | Catch Your Breath
+119	576	1	0	576	f0cafd1e	ab1ef9a	117.2	proven	FINN BÁLOR | Catch Your Breath (Remix)
+120	576	9	0	576	90e694e6	81467ba	118.0	proven	FINN BÁLOR (DEMON) | Catch Your Breath
+121	577	0	0	577	e6c91b14	72cc1f2	76.7	proven	HIDEO ITAMI | Tokiwakita (Time Has Come)
+122	579	0	0	579	6160043a	1fb20db1	169.7	proven	SAMOA JOE | Destroyer
+123	620	0	0	620	59eb3d41	940efcd	99.4	proven	ALEXA BLISS | Spiteful
+124	621	0	0	621	858bb486	12b962bd	137.0	proven	ASUKA | The Future
+125	622	0	0	622	1e4c7857	15813f21	136.0	proven	BAYLEY | Turn It Up
+126	623	0	0	623	ece7ee7c	3a98b958	125.5	proven	CARMELLA | Fabulous
+127	624	0	0	624	37b9d655	455b100	154.2	proven	DANA BROOKE | Respectful
+128	625	0	0	625	4a3c35da	ed9111d	136.1	proven	APOLLO CREWS | Cruise Control
+129	629	0	0	629	287dca7e	316da2bc	116.3	proven	NIA JAX | Force of Greatness
+130	630	0	0	630	21fd5700	3178cca	139.0	proven	SHINSUKE NAKAMURA | The Rising Sun
+131	361	0	0	361	5583afb5	1e18bfe3	136.7	proven	GOLDBERG | Invasion
+132	7042	0	9	210	4f57a939	2609ad72	172.0	proven	BROTHERS OF DESTRUCTION | Rollin' / Out of the Fire
+133	8000	0	9	339	c00869a0	33b162d9	121.2	proven	SOCIAL OUTCASTS  | Outcast
+134	8001	0	9	384	1aea3fd7	33c62afd	139.8	proven	THE NEW DAY | New Day, New Way
+135	8002	0	9	332	c4911886	19afed84	122.8	proven	THE USOS  | So Close Now
+136	8004	0	9	414	f3d08eb4	10d43ccf	55.1	proven	THE ASCENSION | Rebellion
+137	8005	0	9	342	7056132b	d09329b	70.6	proven	THE LUCHA DRAGONS  | Lucha Lucha
+138	8007	0	9	572	9fdabef1	2c4a937a	114.9	proven	THE VAUDEVILLAINS  | Voix de Ville
+139	8008	0	9	575	3d890a48	1a589ee9	135.2	proven	ENZO AMORE & BIG CASS | SAWFT is a Sin
+140	8010	0	9	120	883ea8a1	36343881	137.4	proven	THE DUDLEY BOYZ  | We're Coming Down
+141	8012	0	9	358	aeb1f5db	2a4c2d46	113.7	proven	D-GENERATION X | Break It Down (D-Generation X)
+142	8013	0	9	312	76a51d24	3c041fc0	73.1	proven	THE NEW AGE OUTLAWS | Oh You Didn't Know?
+143	8014	0	9	604	c9a12afd	1329f471	140.0	proven	BLAKE & MURPHY | Opposite Ends of the World
+144	8015	0	9	605	1ce4d3f6	2fb9a206	120.2	proven	LOS MATADORES | Olé Olé (Los Matadores)
+145	8016	0	9	335	6d119387	17c210d7	135.0	proven	THE OUTSIDERS | Rockhouse
+146	8017	0	9	615	3811e890	23f2c084	80.9	proven	THE REVIVAL | Southern Proud
+147	8018	0	9	586	06ae99a9	23b69cb3	82.1	proven	THE BUSHWACKERS | Walkabout
+148	8019	0	9	597	28052132	365f20e9	49.4	proven	NATURAL DISASTERS | Earthquake
+149	8020	0	9	208	1e3b36e2	1e4fc42f	117.7	proven	THE ENFORCERS | Z-Custom
+150	8021	0	9	616	18b70919	3ea17b3e	114.1	proven	AMERICAN ALPHA | Elite
+151	8023	0	9	400	c59d2473	11bde7b5	122.9	proven	THE WYATT FAMILY | Live In Fear
+152	8024	0	9	515	ada9858e	2112c57f	123.0	proven	HOLLYWOOD BLONDS | Satan's Sister
+153	118	0	0	118	-		-	unknown-no-event	EDDIE GUERRERO | Lie, Cheat, Steal (Viva La Raza)
+154	225	0	0	225	-		-	unknown-no-event	TATANKA | The War Dance
+155	233	0	0	233	-		-	unknown-no-event	SYCHO SID | Psycho Dance
+156	237	0	0	237	-		-	unknown-no-event	BRUTUS BEEFCAKE | Struttin' & Cuttin'
+157	241	0	0	241	-		-	unknown-no-event	GREG VALENTINE | Hammer Man
+158	7501	0	0	277	c5211802	2ae9eda8	131.5	proven	THE GOLDEN TRUTH | The Golden Truth
+159	7502	0	0	581	351685f3	269b5f59	116.2	proven	BREEZANGO | Breezango
+# --- bank events with no MEMU row (event-only, owner unknown) ---
+-	107	1	0	-	28b12a6a	1ca3e8b0	120.7	event-only	- | -
+-	120	0	0	-	1b692cb4	36343881	137.4	event-only	- | -
+-	121	0	0	-	701615cf	36343881	137.4	event-only	- | -
+-	145	2	0	-	0879ac7b	393fc943	112.6	event-only	- | -
+-	152	1	0	-	8978184c	c6473a4	95.7	event-only	- | -
+-	176	0	0	-	fa475b7b	33c62afd	139.8	event-only	- | -
+-	208	0	0	-	b2193797	1e4fc42f	117.7	event-only	- | -
+-	210	0	0	-	d719ebae	148399c5	176.0	event-only	- | -
+-	254	1	0	-	c39cc8a7	247e2c03	106.8	event-only	- | -
+-	312	0	0	-	5f691873	3c041fc0	73.1	event-only	- | -
+-	313	0	0	-	d1280ab8	3c041fc0	73.1	event-only	- | -
+-	332	0	0	-	f1c3b989	19afed84	122.8	event-only	- | -
+-	333	0	0	-	555c8a6e	19afed84	122.8	event-only	- | -
+-	335	0	0	-	ef508c98	17c210d7	135.0	event-only	- | -
+-	336	1	0	-	8f9c074c	1a36a92e	162.2	event-only	- | -
+-	342	0	0	-	2bd78be2	d09329b	70.6	event-only	- | -
+-	358	0	0	-	49f15d41	8b1ce81	100.6	event-only	- | -
+-	358	1	0	-	7914e830	2a4c2d46	113.7	event-only	- | -
+-	361	1	0	-	c5e66664	1e18bfe3	136.7	event-only	- | -
+-	384	0	0	-	51555fc8	33c62afd	139.8	event-only	- | -
+-	396	0	0	-	d8349897	17c210d7	135.0	event-only	- | -
+-	398	0	0	-	e1b52acd	11bde7b5	122.9	event-only	- | -
+-	420	0	0	-	bdb655df	33c62afd	139.8	event-only	- | -
+-	514	0	0	-	0157e3d7	d09329b	70.6	event-only	- | -
+-	515	0	0	-	cff359fc	2112c57f	123.0	event-only	- | -
+-	555	1	0	-	5dc1a219	2112c57f	123.0	event-only	- | -
+-	572	0	0	-	9b297603	2c4a937a	114.9	event-only	- | -
+-	574	0	0	-	f6a22a79	1a589ee9	135.2	event-only	- | -
+-	575	0	0	-	0d6377de	1a589ee9	135.2	event-only	- | -
+-	580	0	0	-	776b0f82	2c4a937a	114.9	event-only	- | -
+-	586	0	0	-	572fc004	23b69cb3	82.1	event-only	- | -
+-	587	0	0	-	32a9d19f	23b69cb3	82.1	event-only	- | -
+-	590	0	0	-	71fec6c3	1e4fc42f	117.7	event-only	- | -
+-	604	0	0	-	d847abaf	1329f471	140.0	event-only	- | -
+-	605	0	0	-	03bdaf94	2fb9a206	120.2	event-only	- | -
+-	606	0	0	-	1396bef9	2fb9a206	120.2	event-only	- | -
+-	607	0	0	-	2a580c5e	1329f471	140.0	event-only	- | -
+-	609	0	0	-	49b3bf70	11bde7b5	122.9	event-only	- | -
+-	614	0	0	-	4da6c6ce	3ea17b3e	114.1	event-only	- | -
+-	615	0	0	-	491bc769	23f2c084	80.9	event-only	- | -
+-	616	0	0	-	8400bbc4	3ea17b3e	114.1	event-only	- | -
+-	618	0	0	-	67b17eaa	23f2c084	80.9	event-only	- | -
+-	7000	0	0	-	37783596	61f2194	98.4	event-only	- | -
+-	7001	0	0	-	cde1d551	27802b2c	83.7	event-only	- | -
+-	7005	0	0	-	250abe25	2b86e92	87.0	event-only	- | -
+-	7006	0	0	-	9f020ce0	18677c7a	126.4	event-only	- | -
+-	7009	0	0	-	1ed098e9	bba04d9	110.1	event-only	- | -
+-	7012	0	0	-	f877d821	c8b3020	71.1	event-only	- | -
+-	7013	0	0	-	4f144be6	2aa2706	66.7	event-only	- | -
+-	7014	0	0	-	e023098b	11605825	98.2	event-only	- | -
+-	7016	0	0	-	c026e8b5	18b2aff2	117.5	event-only	- | -
+-	7018	0	0	-	adfc7d2f	25780c57	127.5	event-only	- | -
+-	7020	0	0	-	7e4101d4	2223a32b	116.9	event-only	- | -
+-	7022	0	0	-	4ee4f89e	1ada9589	60.6	event-only	- | -
+-	7023	0	0	-	a7685939	8c8d6e2	81.7	event-only	- | -
+-	7025	0	0	-	dca963c3	5553d9d	115.5	event-only	- | -
+-	7026	0	0	-	83e8bf12	f77a748	94.3	event-only	- | -
+-	7027	0	0	-	20039d2d	e518393	116.2	event-only	- | -
+-	7028	0	0	-	4c2dde9c	328a6d4a	130.4	event-only	- | -
+-	7500	0	0	-	7b407bdd	d32d0bb	146.6	event-only	- | -
+-	7503	0	0	-	a6d57838	1608d81d	115.6	event-only	- | -
+-	8003	0	9	-	ac4db6cd	1662a542	106.2	event-only	- | -
+-	8006	0	9	-	7322115a	3c9a975d	296.4	event-only	- | -
+-	8009	0	9	-	a80bd09f	9a3078f	71.0	event-only	- | -
+-	8011	0	9	-	00d182ca	cb36047	83.5	event-only	- | -
+-	8025	0	9	-	bff56735	9a3078f	71.0	event-only	- | -
+-	8026	0	9	-	a920d6a8	12c4dea4	144.4	event-only	- | -

@@ -1,0 +1,605 @@
+# WWE 2K17 Android APK build + automatic releases.
+#
+# Runs on workflow_dispatch (a dev APK) and on tags android-v* (a release
+# build + a GitHub Release). Pushing to this repo must NOT start a build:
+# there is no push trigger on branches. The first real run is a dev APK
+# (debug-signed on the runner, uploaded as an artifact); the release that
+# follows a green chain is version 1.0.0 (tag android-v1.0.0), once the
+# repo is public and the release blockers are cleared (SDK pin,
+# shader seed, android/VERSION bumped off -dev, KEYSTORE_* secrets set).
+#
+# What is already real in this file: the runner image, the toolchain
+# gates (LLVM 20+, Visual Studio 2022, Android SDK packages), the
+# decrypt steps (ci/default.xex.enc + ci/default.xexp.enc are in the
+# repo and secret XEX_KEY is set), the PC SDK build (ReXGlue v0.10.1 +
+# patches/sdk — all four patches verified to apply to the v0.10.1 tag),
+# the Android SDK source prepare step (same tag, local branch android,
+# same four patches), the codegen step, the full Android chain
+# (tools/android/build_all.ps1: SDK -> game lib -> launcher -> APK),
+# and the APK checks (page alignment + check_apk.py).
+#
+# Release steps (tag builds only, same job):
+#   - Release key: the release keystore from secrets KEYSTORE_BASE64 +
+#     KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD, written to
+#     $RUNNER_TEMP/release.jks and handed to build_apk.ps1 through
+#     WWE2K17_KEYSTORE (+ the matching password/alias env vars). The
+#     step fails hard when a secret is missing, and verifies the
+#     keystore's SHA-256 against tools/android/signing_fingerprint.txt
+#     (which already names the release key; this file is verified,
+#     never rewritten).
+#   - Build Android passes -Release on a tag build, after checking the
+#     tag matches android/VERSION (android-v1.0.0 needs VERSION
+#     android-v1.0.0, no -dev: build_apk.ps1 -Release refuses a -dev
+#     version). -Release also refuses until the SDK pin is recorded
+#     (tools/sdk_pins.json still carries pin-unbuilt) and until a
+#     shader seed is staged (see the Stage shader seed step).
+#   - The release notes come from the CHANGELOG.md section for the
+#     version, filled into ci/release-notes.md. The step fails loudly
+#     when that section is missing or empty: a release must never ship
+#     with an empty what's-new, and never with a what's-new of commit
+#     subjects.
+#   - GitHub Release: a full release (Latest) named
+#     "WWE 2K17 Android v1.0.0", holding the APK. prerelease: false +
+#     make_latest: true. The launcher checks releases with android-v*
+#     tags and wwe2k17-android-*.apk assets, so this is the release it
+#     offers as an update on the phone.
+#
+# What is NOT ready yet, and will fail with a clear message:
+#   - The code has never been built: no run of this workflow has gone
+#     green yet, on any step. The first run is the proof of the whole
+#     chain, not a formality.
+#   - The shader seed for a release APK: tools/make_shader_seed.ps1 packs
+#     it from a PC run's cache, and CI never runs the game, so a tag
+#     build needs the encrypted seed (ci/shader_seed.bin.enc, secret
+#     SHADER_SEED_KEY — its own secret, not XEX_KEY, so a regenerated
+#     seed can be re-encrypted without touching the XEX files)
+#     decrypted and staged first (a dev build only warns). No seed
+#     exists yet: no PC run has produced one.
+#   - The release pin: tools/sdk_pins.json still carries the placeholder
+#     pin-unbuilt (no SDK has been built and pinned yet), so build_apk.ps1
+#     -Release refuses until the first SDK build is pinned. The dev
+#     workflow builds a dev APK.
+#
+# Build chain:
+#   1. decrypt default.xex -> game_data/extracted/default.xex (size
+#      check) and default.xexp -> game_tu/default.xexp (size + SHA-256
+#      check), then stage the disc XEX into game_tu/ beside it: codegen
+#      reads game_tu/default.xex + game_tu/default.xexp. (Tag builds
+#      only) decrypt ci/shader_seed.bin.enc with secret SHADER_SEED_KEY,
+#      validate the result (magic W2KS + full record walk) and stage it
+#      at out/shader_seed.bin, before the SDK build.
+#   2. tools/build-sdk.ps1: build the PC SDK (ReXGlue v0.10.1 + patches/sdk).
+#   3. Codegen PC: rexglue codegen wwe2k17_manifest.toml (game_tu/ -> generated/),
+#      then cmake --preset win-amd64-release so the generated sources are picked up.
+#   4. Prepare the Android SDK source (thirdparty/rexglue-sdk-src, tag
+#      v0.10.1, local branch android, patches/sdk applied) and cache
+#      the Android SDK build.
+#   5. tools/android/build_all.ps1: build the Android SDK -> game lib ->
+#      launcher -> APK, then check_apk.py + check_page_align.py read the
+#      finished APK back, and the APK is uploaded as an artifact.
+#   6. (on the android-v1.0.0 tag) sign with the release keystore and
+#      create the GitHub Release holding the APK.
+name: Android
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'android-v*'
+
+# The GitHub Release step needs write access to the repo. Nothing else
+# in this workflow writes to it: the build, check and artifact steps
+# only read the checkout and upload artifacts.
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  build:
+    # windows-2022, not windows-latest: windows-latest moved to the Visual
+    # Studio 2026 image, and every VS query here filters
+    # -version "[17.0,18.0)", so VS 2026 (18.x) is invisible to it.
+    # windows-2022 ships Visual Studio Enterprise 2022 17.14 with the
+    # Desktop development with C++ workload.
+    runs-on: windows-2022
+    timeout-minutes: 360
+    env:
+      NDK_VERSION: 29.0.14206865
+      WWE2K17_NDK_VERSION: 29.0.14206865
+      WWE2K17_BUILD_TOOLS_VERSION: 36.0.0
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      # The PC build needs standalone Clang 20+ at C:\Program Files\LLVM
+      # (tools/env.ps1 rejects an older Clang). Install via winget when it
+      # is missing or too old.
+      - name: LLVM 20+
+        shell: pwsh
+        run: |
+          $clang = 'C:\Program Files\LLVM\bin\clang.exe'
+          $ok = $false
+          if (Test-Path $clang) {
+            $ver = & $clang --version | Select-Object -First 1
+            "Runner LLVM: $ver"
+            if ($ver -match 'clang version (\d+)') { $ok = [int]$Matches[1] -ge 20 }
+          }
+          if (-not $ok) {
+            "LLVM 20+ not found, installing via winget..."
+            winget install --id LLVM.LLVM --exact --accept-source-agreements --accept-package-agreements
+            if ($LASTEXITCODE -ne 0) { throw "winget failed to install LLVM" }
+            $ver = & $clang --version | Select-Object -First 1
+            "LLVM after install: $ver"
+            if ($ver -notmatch 'clang version (\d+)' -or [int]$Matches[1] -lt 20) { throw "LLVM is still below 20 after installing via winget ($ver)" }
+          }
+          $env:PATH = "C:\Program Files\LLVM\bin;$env:PATH"
+          Add-Content $env:GITHUB_PATH 'C:\Program Files\LLVM\bin'
+          & $clang --version | Select-Object -First 1
+
+      # Hard gate, not a warning: fails the run at once when the MSVC
+      # toolset is missing, instead of letting a later step die on a
+      # missing msvcrtd.lib.
+      - name: Visual Studio
+        shell: pwsh
+        run: |
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $installer -version "[17.0,18.0)" -products * -property installationPath | Select-Object -First 1
+          if (-not $vs) { throw "Visual Studio 2022 (17.x) not found on this runner (runs-on: windows-2022 ships it preinstalled)" }
+          "VS 2022: $vs"
+          $lib = & $installer -version "[17.0,18.0)" -products * -find 'VC\Tools\MSVC\**\lib\x64\msvcrtd.lib' | Select-Object -First 1
+          if (-not $lib) { throw "MSVC CRT lib (msvcrtd.lib) not found under any VS 2022 instance: the C++ toolset is missing from this runner image" }
+          "MSVC CRT lib: $lib"
+
+      # The SDK packages the Android build asks for: platform-tools,
+      # build-tools 36.0.0, platform android-36, NDK 29.0.14206865.
+      - name: Android SDK packages
+        shell: cmd
+        run: |
+          call "%ANDROID_HOME%\cmdline-tools\latest\bin\sdkmanager.bat" --install "platform-tools" "build-tools;36.0.0" "platforms;android-36" "ndk;%NDK_VERSION%"
+          if errorlevel 1 exit /b 1
+          echo ANDROID_SDK_ROOT=%ANDROID_HOME%>> "%GITHUB_ENV%"
+
+      # An encrypted file in the repo + the passphrase in a secret. The key
+      # goes through a file and is deleted again after use. The build needs
+      # two files for codegen: default.xex (disc) and default.xexp
+      # (Title Update 1.04); pac/movies/sound are runtime data the player
+      # supplies on the phone, not build inputs, so there is no ISO
+      # download on the runner.
+      # ci/default.xex.enc is in the repo and secret XEX_KEY is set (see
+      # the header). The size below is the disc default.xex (22,003,712
+      # bytes) from the verified ISO; its SHA-256 was never recorded, so
+      # this step checks the size and prints the hash for the record
+      # instead of comparing it.
+      - name: Decrypt default.xex
+        shell: bash
+        env:
+          XEX_KEY: ${{ secrets.XEX_KEY }}
+        run: |
+          if [ -z "$XEX_KEY" ]; then echo "::error::Secret XEX_KEY is not set in the repo Settings (passphrase for ci/default.xex.enc)"; exit 1; fi
+          if [ ! -f ci/default.xex.enc ]; then echo "::error::ci/default.xex.enc is not in the repo yet (see the workflow header: encrypt it with tools/ci/encrypt_game_files.sh)"; exit 1; fi
+          mkdir -p game_data/extracted
+          key="$RUNNER_TEMP/xex.key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$XEX_KEY" | tr -d '\r\n' > "$key"
+          openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 200000 -in ci/default.xex.enc -out game_data/extracted/default.xex -pass "file:$key"
+          rm -f "$key"
+          sha=$(sha256sum game_data/extracted/default.xex | cut -d' ' -f1)
+          size=$(stat -c %s game_data/extracted/default.xex)
+          echo "default.xex: $size bytes, SHA-256 $sha"
+          if [ "$size" != "22003712" ]; then echo "::error::default.xex is not the disc image (size mismatch: expected 22003712 bytes)"; exit 1; fi
+
+      # The second encrypted file, same passphrase and same cipher as
+      # the XEX step above (one secret, XEX_KEY, for both files — the
+      # pattern). The update's patch file decrypts straight into
+      # game_tu/, where codegen reads it beside the disc XEX; the disc
+      # XEX decrypted in the previous step is staged there too, so the
+      # Codegen step finds game_tu/default.xex + game_tu/default.xexp.
+      # Unlike the disc XEX, the xexp's SHA-256 was recorded when Title
+      # Update 1.04 was extracted, so this step compares it, not just
+      # the size.
+      - name: Decrypt default.xexp
+        shell: bash
+        env:
+          XEX_KEY: ${{ secrets.XEX_KEY }}
+        run: |
+          if [ -z "$XEX_KEY" ]; then echo "::error::Secret XEX_KEY is not set in the repo Settings (passphrase for ci/default.xexp.enc)"; exit 1; fi
+          if [ ! -f ci/default.xexp.enc ]; then echo "::error::ci/default.xexp.enc is not in the repo yet (see the workflow header: encrypt it with tools/ci/encrypt_game_files.sh)"; exit 1; fi
+          if [ ! -f game_data/extracted/default.xex ]; then echo "::error::game_data/extracted/default.xex is missing: the Decrypt default.xex step must run first"; exit 1; fi
+          mkdir -p game_tu
+          key="$RUNNER_TEMP/xex.key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$XEX_KEY" | tr -d '\r\n' > "$key"
+          openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 200000 -in ci/default.xexp.enc -out game_tu/default.xexp -pass "file:$key"
+          rm -f "$key"
+          cp game_data/extracted/default.xex game_tu/default.xex
+          sha=$(sha256sum game_tu/default.xexp | cut -d' ' -f1)
+          size=$(stat -c %s game_tu/default.xexp)
+          echo "default.xexp: $size bytes, SHA-256 $sha"
+          if [ "$size" != "2220032" ]; then echo "::error::default.xexp is not the Title Update 1.04 patch (size mismatch: expected 2220032 bytes)"; exit 1; fi
+          if [ "$sha" != "a144cbe9a842841b86ad0e99f3c0a88f9f30561231cf6a6e525040caa513840d" ]; then echo "::error::default.xexp is not the Title Update 1.04 patch (SHA-256 mismatch)"; exit 1; fi
+
+      # The shader seed for a release APK (tag builds only). CI never runs
+      # the game, so it cannot make the seed itself: the seed is an
+      # encrypted input (ci/shader_seed.bin.enc), made once on the PC —
+      # boot wwe2k17_native.exe from an empty cache, run
+      # tools/make_shader_seed.ps1, then encrypt the result with
+      # tools/ci/encrypt_shader_seed.sh. The seed is encrypted like the XEX
+      # files (openssl aes-256-cbc, sha256, pbkdf2 200000) but under its
+      # own secret, SHADER_SEED_KEY — not XEX_KEY — so a regenerated
+      # seed can be re-encrypted without touching the XEX files, and a
+      # lost seed passphrase costs only a new seed file. The decrypt
+      # step writes the plaintext to $RUNNER_TEMP only (never to the
+      # checkout, never committed); the Stage step then validates it
+      # with the same script that packed it (magic W2KS, then a full
+      # walk of every record — a file cut short fails here, not on the
+      # phone) and stages it at out/shader_seed.bin, where
+      # build_apk.ps1 packs it into the APK's assets. A tag build
+      # without the encrypted seed or the secret fails here with the
+      # fix, instead of building a release that shows a black picture.
+      # A dev build skips both steps: build_apk.ps1 only warns about a
+      # missing seed there.
+      - name: Decrypt shader seed (release only)
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        shell: bash
+        env:
+          SHADER_SEED_KEY: ${{ secrets.SHADER_SEED_KEY }}
+        run: |
+          if [ -z "$SHADER_SEED_KEY" ]; then echo "::error::Secret SHADER_SEED_KEY is not set in the repo Settings (passphrase for ci/shader_seed.bin.enc). Set it to the passphrase used by tools/ci/encrypt_shader_seed.sh, or the tag build cannot read the seed"; exit 1; fi
+          if [ ! -f ci/shader_seed.bin.enc ]; then echo "::error::ci/shader_seed.bin.enc is not in the repo yet. Make the seed on the PC first (boot wwe2k17_native.exe once from an empty cache, run tools/make_shader_seed.ps1), encrypt it with tools/ci/encrypt_shader_seed.sh, commit ci/shader_seed.bin.enc, and set the SHADER_SEED_KEY secret"; exit 1; fi
+          key="$RUNNER_TEMP/shader_seed.key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SHADER_SEED_KEY" | tr -d '\r\n' > "$key"
+          openssl enc -d -aes-256-cbc -md sha256 -pbkdf2 -iter 200000 -in ci/shader_seed.bin.enc -out "$RUNNER_TEMP/shader_seed.bin" -pass "file:$key" || { echo "::error::could not decrypt ci/shader_seed.bin.enc: the SHADER_SEED_KEY secret does not match the passphrase it was encrypted with (or the file is damaged) — re-encrypt the seed with tools/ci/encrypt_shader_seed.sh and set the matching secret"; exit 1; }
+          rm -f "$key"
+          size=$(stat -c %s "$RUNNER_TEMP/shader_seed.bin")
+          echo "shader seed decrypted: $size bytes (validated in the next step)"
+      - name: Stage shader seed (release only)
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        shell: pwsh
+        run: |
+          $decrypted = Join-Path $env:RUNNER_TEMP 'shader_seed.bin'
+          if (-not (Test-Path $decrypted)) { throw "no decrypted seed at $decrypted: the Decrypt shader seed step did not produce it (see the workflow header)" }
+          pwsh -NoProfile -File tools\make_shader_seed.ps1 -Cache $decrypted
+          if ($LASTEXITCODE -ne 0) { throw "make_shader_seed.ps1 rejected the decrypted seed (see the log above): the seed is damaged, or it was encrypted from a file that was never validated — remake it on the PC (tools\make_shader_seed.ps1) and re-encrypt it (tools\ci\encrypt_shader_seed.sh)" }
+          if (-not (Test-Path out\shader_seed.bin)) { throw "make_shader_seed.ps1 did not stage out\shader_seed.bin" }
+          Remove-Item $decrypted -Force
+          "seed staged: out\shader_seed.bin ({0:N0} bytes)" -f (Get-Item out\shader_seed.bin).Length
+
+      # Release key (tag builds only): the release keystore from secrets.
+      # Without these secrets a tag build FAILS with a clear
+      # message — a release must not be signed with a throwaway debug key
+      # (the next release could not update its APK). The keystore is
+      # decoded to $RUNNER_TEMP/release.jks and handed to build_apk.ps1
+      # through WWE2K17_KEYSTORE (+ the password/alias env vars below).
+      # The fingerprint is VERIFIED against
+      # tools/android/signing_fingerprint.txt, which already names the
+      # release key (SHA-256 2cf5be25...d4a0): this file is never
+      # rewritten here — a
+      # keystore that does not match the pinned fingerprint fails the
+      # run instead of silently re-pinning it.
+      - name: Release key
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::Secret KEYSTORE_BASE64 is not set: a release build needs the release keystore"; exit 1; fi
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then echo "::error::Secrets KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD are incomplete"; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            echo "WWE2K17_KEYSTORE=$RUNNER_TEMP/release.jks"
+            echo "WWE2K17_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "WWE2K17_KEY_ALIAS=$KEY_ALIAS"
+            echo "WWE2K17_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          fp=$(keytool -list -v -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep -i 'SHA256:' | sed 's/.*SHA256: *//; s/://g' | tr '[:upper:]' '[:lower:]')
+          if ! echo "$fp" | grep -Eq '^[0-9a-f]{64}$'; then echo "::error::could not read the release key's SHA-256"; exit 1; fi
+          grep -q "^$fp$" tools/android/signing_fingerprint.txt || { echo "::error::the release keystore's SHA-256 ($fp) does not match tools/android/signing_fingerprint.txt: the wrong keystore was put in the secrets, or the fingerprint file was changed — a release signed with another key cannot update an installed game"; exit 1; }
+          echo "Release key SHA-256: $fp (matches tools/android/signing_fingerprint.txt)"
+
+      # Cache the built PC SDK (source + build dir + install dir). The
+      # runner is a clean checkout every time, so without this the SDK is
+      # compiled from scratch on every run. The source itself is cached
+      # too: build-sdk.ps1 clones it when it is missing, and a fresh
+      # clone's files are newer than any restored build object, so
+      # without the source in the cache ninja would rebuild everything
+      # anyway. The paths are this project's own layout (sdk\rexglue-src,
+      # installed to sdk\rexglue-install). The key hashes everything
+      # the build depends
+      # on, so a changed input misses the cache and rebuilds from scratch.
+      - name: Cache PC SDK build
+        id: cache-pc-sdk
+        uses: actions/cache@v6
+        with:
+          path: |
+            sdk\rexglue-src
+            sdk\rexglue-src\out\build\win-amd64
+            sdk\rexglue-install
+          key: pc-sdk-v2-${{ runner.os }}-clang20-${{ hashFiles('patches/**', 'tools/build-sdk.ps1', 'tools/sdk_pins.json') }}
+
+      # Build + install the PC SDK (ReXGlue v0.10.1 + this project's patches).
+      # tools/build-sdk.ps1 takes no -Run/-Reconfigure/-Pin: on a clean
+      # checkout it configures from scratch (no CMakeCache yet) and builds,
+      # and with the cache above restored it is an incremental no-op. The
+      # pin for the first real SDK build is recorded after the build, not
+      # by this step (see tools/sdk_pins.json).
+      - name: Build SDK PC
+        shell: pwsh
+        run: pwsh -NoProfile -File tools\build-sdk.ps1
+
+      # Codegen from the Title Update 1.04 image: game_tu/default.xex with
+      # the update's default.xexp beside it (the two Decrypt steps above
+      # stage them there; tools\setup.ps1 does the same on a dev machine).
+      # The encrypted files are in the repo and the XEX_KEY secret is set,
+      # so a missing game_tu/ here means one of those steps failed.
+      # tools/build.ps1 does codegen with the rexglue CLI, then configures
+      # preset win-amd64-release so the generated sources are picked up.
+      - name: Codegen PC
+        shell: pwsh
+        run: |
+          if (-not (Test-Path game_tu\default.xex)) { throw "game_tu\default.xex is missing: the Decrypt default.xex step did not produce it (see the workflow header)" }
+          if (-not (Test-Path game_tu\default.xexp)) { throw "game_tu\default.xexp is missing: the Decrypt default.xexp step did not produce it (see the workflow header)" }
+          . tools\env.ps1 *> $null
+          # The SDK, resolved the way tools\build.ps1 does: the source-built install first, else the prebuilt release.
+          $Sdk = "sdk\rexglue-install"
+          if (-not (Test-Path "$Sdk\bin\rexglue.exe")) { $Sdk = "sdk\rexglue-sdk-0.10.1\win-amd64" }
+          $rexglue = "$Sdk\bin\rexglue.exe"
+          if (-not (Test-Path $rexglue)) { throw "ReXGlue SDK missing: the SDK build did not install it" }
+          "SDK: $Sdk"
+          New-Item -ItemType Directory -Force logs | Out-Null
+          $log = "logs\codegen-$env:GITHUB_RUN_NUMBER.log"
+          cmd /c "`"$rexglue`" codegen wwe2k17_manifest.toml > `"$log`" 2>&1"
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 20; throw "codegen failed, see $log" }
+          if (-not (Select-String -Path $log -Pattern "XEX patch applied successfully" -Quiet)) {
+            throw "Title Update 1.04 did not apply to default.xex (see $log)"
+          }
+          cmake --preset win-amd64-release "-DCMAKE_PREFIX_PATH=$Sdk"
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed" }
+          if (-not (Test-Path generated\default\codegen.build.stamp)) { throw "codegen did not produce generated\default\codegen.build.stamp" }
+          "Codegen done: generated\default exists, the Android build can run"
+
+      # Cache the built Android SDK (source + build dir + install dir).
+      # The restore runs BEFORE the SDK source is prepared below: a
+      # restored source keeps the mtimes the build objects were built
+      # against, so build_sdk_android.ps1 stays incremental instead of
+      # rebuilding the SDK for arm64 on every run. The key hashes
+      # everything the build depends on, so a changed input misses the
+      # cache and rebuilds from scratch. The game library itself is not
+      # cached: its sources change every commit.
+      - name: Cache Android SDK build
+        id: cache-android-sdk
+        uses: actions/cache@v6
+        with:
+          path: |
+            thirdparty\rexglue-sdk-src
+            out\android\sdk-build-arm64
+            out\android\sdk-install-arm64
+          key: android-sdk-v1-${{ runner.os }}-ndk29-${{ hashFiles('patches/sdk/**', 'tools/android/build_sdk_android.ps1', 'tools/android/env.ps1', 'tools/sdk_pins.json') }}
+
+      # thirdparty/ is not in the repo (gitignored). The Android SDK
+      # build (build_sdk_android.ps1), the launcher build (SDL3) and the
+      # APK step (SDL's Java) all read thirdparty/rexglue-sdk-src, and
+      # nothing else provides it, so prepare it here: clone the upstream
+      # tag v0.10.1 with submodules (SDL3, ImGui), check out a local
+      # branch android (upstream has no such branch: the build scripts
+      # gate on it), apply patches/sdk/*.patch the way tools/build-sdk.ps1
+      # does for the PC checkout, and commit them so the install's
+      # sdk_commit.txt stamps zero uncommitted edits. A patch that does
+      # not apply fails this step hard: a build without patch 0004
+      # (SetVulkanLoaderOverride) would only die later at the game link.
+      # Skipped when the cache step above restored the source.
+      - name: Prepare ReXGlue SDK source (Android)
+        shell: pwsh
+        run: |
+          $sdk = 'thirdparty\rexglue-sdk-src'
+          if (-not (Test-Path "$sdk\CMakeLists.txt")) {
+            git clone --depth 1 --branch v0.10.1 --recurse-submodules --shallow-submodules https://github.com/rexglue/rexglue-sdk.git $sdk
+            if ($LASTEXITCODE -ne 0) { throw "SDK source clone failed" }
+            git -C $sdk checkout -b android
+            if ($LASTEXITCODE -ne 0) { throw "could not create the local branch android in $sdk" }
+            foreach ($patch in (Get-ChildItem 'patches\sdk\*.patch' | Sort-Object Name)) {
+              git -C $sdk apply --check --whitespace=nowarn $patch.FullName
+              if ($LASTEXITCODE -ne 0) { throw "patch does not apply to the v0.10.1 SDK source: $($patch.Name)" }
+              git -C $sdk apply --whitespace=nowarn $patch.FullName
+              if ($LASTEXITCODE -ne 0) { throw "patch failed to apply: $($patch.Name)" }
+            }
+            git -C $sdk add -A
+            git -C $sdk -c user.name="WWE 2K17 CI" -c user.email="wwe2k17-ci@local" commit -q -m "WWE 2K17 CI: SDK patches"
+            if ($LASTEXITCODE -ne 0) { throw "could not commit the SDK patches in $sdk" }
+          }
+          if ((git -C $sdk branch --show-current).Trim() -ne 'android') { throw "SDK source is not on branch android: $sdk" }
+          if (-not (Test-Path "$sdk\thirdparty\sdl3\CMakeLists.txt")) { throw "SDL3 submodule is missing under $sdk\thirdparty\sdl3 (the clone needs --recurse-submodules)" }
+          "SDK source: $(git -C $sdk rev-parse --short HEAD) on branch android"
+
+      # libadrenotools (BSD-2-Clause) loads a bundled custom Vulkan driver
+      # on the phone; the Android game configure refuses without
+      # thirdparty/libadrenotools/CMakeLists.txt. It is not a submodule
+      # (thirdparty/ is gitignored), so fetch it here.
+      - name: Fetch libadrenotools
+        shell: pwsh
+        run: |
+          if (-not (Test-Path thirdparty\libadrenotools\CMakeLists.txt)) {
+            git clone --depth 1 --recursive https://github.com/bylaws/libadrenotools thirdparty\libadrenotools
+            if ($LASTEXITCODE -ne 0) { throw "libadrenotools clone failed" }
+          }
+          if (-not (Test-Path thirdparty\libadrenotools\CMakeLists.txt)) { throw "thirdparty\libadrenotools\CMakeLists.txt still missing after clone" }
+          "libadrenotools: $(git -C thirdparty\libadrenotools rev-parse --short HEAD)"
+
+      # The full Android chain: Android SDK -> game lib -> launcher -> APK
+      # (tools/android/build_all.ps1). The script gates on its own inputs
+      # and fails clearly when one is missing; the guard below only
+      # catches a checkout without the script at all. A tag build
+      # (android-v*) passes -Release: the APK has no debug flag and is
+      # named out\android\apk\wwe2k17-android-vX.Y.Z.apk (from
+      # android/VERSION), signed with the release key from the Release
+      # key step. The tag must match android/VERSION exactly: a release
+      # tag cut before VERSION was bumped off -dev fails here, not in
+      # the release step.
+      - name: Build Android
+        shell: pwsh
+        run: |
+          if (-not (Test-Path tools\android\build_all.ps1)) { throw "tools\android\build_all.ps1 is missing from this checkout" }
+          $isTag = '${{ github.ref }}' -like 'refs/tags/android-v*'
+          if ($isTag) {
+            $ver = (Get-Content android\VERSION -TotalCount 1).Trim()
+            if ('${{ github.ref_name }}' -ne $ver) { throw "Tag ${{ github.ref_name }} does not match android\VERSION ($ver): bump android\VERSION to the release version (no -dev) before tagging" }
+          }
+          $buildArgs = @('-Run', "ci${{ github.run_number }}")
+          if ($isTag) { $buildArgs += '-Release' }
+          pwsh -NoProfile -File tools\android\build_all.ps1 @buildArgs
+
+      # The finished APK, read back: the manifest's flags and version, the native libraries, the seed assets,
+      # and the 16 KB page alignment — before the run is called good. check_apk.py runs with --no-signature on a
+      # dev build (signed with a throwaway debug key made on the runner), while tools\android\signing_fingerprint.txt
+      # names the RELEASE key; a tag build runs it with --release instead, which also fails a missing shader seed
+      # and compares the signature against the pinned release fingerprint. The seed assets are a warning on a dev
+      # build, not a failure: the first green run proves the chain before any PC run has produced a shader seed
+      # (check_apk.py only fails a missing seed for --release).
+      - name: Check APK
+        shell: pwsh
+        run: |
+          $apk = Get-ChildItem out\android\apk\*.apk | Select-Object -First 1
+          if (-not $apk) { throw "no APK under out\android\apk (the Build Android step did not produce one)" }
+          "APK: $($apk.FullName)"
+          py tools\android\check_page_align.py $apk.FullName --expect libc++_shared.so librexruntime.so librexgpu-xenos.so libmain.so liblauncher.so libhook_impl.so libmain_hook.so
+          if ($LASTEXITCODE -ne 0) { throw "check_page_align.py failed" }
+          $checkArgs = @('tools\android\check_apk.py', $apk.FullName, '--build-tools', "$env:ANDROID_HOME\build-tools\$env:WWE2K17_BUILD_TOOLS_VERSION")
+          if ('${{ github.ref }}' -like 'refs/tags/android-v*') { $checkArgs += '--release' } else { $checkArgs += '--no-signature' }
+          py @checkArgs
+          if ($LASTEXITCODE -ne 0) { throw "check_apk.py failed" }
+
+      # The APK built: dev -> wwe2k17-android-dev.apk, release (-Release) ->
+      # wwe2k17-android-vX.Y.Z.apk (named from android/VERSION, the same
+      # name the launcher's update check looks for: wwe2k17-android-*.apk).
+      # Match the expected name for this build type, so a stale or wrongly
+      # named APK can never be shipped as the artifact or the release.
+      - name: Find the APK
+        id: apk
+        shell: pwsh
+        run: |
+          $isTag = '${{ github.ref }}' -like 'refs/tags/android-v*'
+          $expected = if ($isTag) { "wwe2k17-$((Get-Content android\VERSION -TotalCount 1).Trim()).apk" } else { 'wwe2k17-android-dev.apk' }
+          $apk = Get-ChildItem "out\android\apk\$expected" -File -ErrorAction SilentlyContinue
+          if (-not $apk) {
+            "expected APK $expected not found in out\android\apk; contents:"
+            Get-ChildItem out\android\apk -File -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.Name)" }
+            throw "no APK $expected in out\android\apk"
+          }
+          Add-Content $env:GITHUB_OUTPUT "apk_path=$($apk.FullName)"
+          Add-Content $env:GITHUB_OUTPUT "apk_name=$($apk.Name)"
+          "APK: $($apk.Name) ({0:N1} MB)" -f ($apk.Length / 1MB)
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.apk.outputs.apk_name }}
+          path: ${{ steps.apk.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      # The release version, without the tag prefix: android-v1.0.0 -> v1.0.0.
+      # The tag was already checked against android/VERSION by the Build
+      # Android step, so this is the same version the APK is named after.
+      - name: Release version
+        id: version
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        shell: bash
+        run: |
+          ver="${GITHUB_REF_NAME#android-}"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "Release version: $ver"
+
+      # The what's-new for this release, from the CHANGELOG.md section for
+      # this version (the text between "## [vX.Y.Z]" and the next "## "
+      # heading). It fails loudly when that section is missing or empty: a
+      # release must never ship with an empty what's-new, and a missing
+      # section means the version was tagged before the changelog was
+      # written. The commit-subject changelog this step replaces produced
+      # raw subjects under "Other" and is gone.
+      - name: Release changes
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        shell: bash
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          if [ ! -f CHANGELOG.md ]; then echo "::error::CHANGELOG.md is missing from the repo"; exit 1; fi
+          awk -v ver="$version" '
+            /^## / {
+              if (found) exit
+              if (index($0, "## [" ver "]") == 1) { found = 1; next }
+              next
+            }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/changes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/changes.md"; then echo "::error::CHANGELOG.md has no section for $version (expected a '## [$version]' heading with content)"; exit 1; fi
+          cat "$RUNNER_TEMP/changes.md"
+
+      # Release notes: the ci/release-notes.md template filled with the
+      # CHANGELOG.md section for this version (from the Release changes step)
+      # + the APK's name/size/SHA-256. The template is plain text on
+      # purpose: no HTML, no Markdown tables, no bold or link markup, so
+      # it reads the same on the GitHub release page and if the launcher
+      # ever shows it verbatim. One line must stay
+      # exactly as written: "sha256:<hex>" with no space after the colon
+      # — the launcher's update check (src/launcher_mobile/update_check.h)
+      # reads the digest from that line and skips the update without it.
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        shell: bash
+        env:
+          CHANGES_FILE: ${{ runner.temp }}/changes.md
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # The changes file must exist: without it the {{CHANGES}} section
+          # would silently vanish from the release notes.
+          if [ ! -s "$CHANGES_FILE" ]; then echo "::error::changes file $CHANGES_FILE is missing or empty (the Release changes step did not produce it)"; exit 1; fi
+          if [ ! -f ci/release-notes.md ]; then echo "::error::ci/release-notes.md is missing from the repo"; exit 1; fi
+          apk="${{ steps.apk.outputs.apk_name }}"
+          size=$(awk -v b="$(stat -c %s "out/android/apk/$apk")" 'BEGIN { printf "%.1f MB", b / 1048576 }')
+          sha=$(sha256sum "out/android/apk/$apk" | cut -d' ' -f1)
+          awk 'index($0, "{{CHANGES}}") { f = ENVIRON["CHANGES_FILE"]; while ((getline l < f) > 0) print l; close(f); next } { print }' \
+              ci/release-notes.md > "$RUNNER_TEMP/notes-stage.md"
+          sed -e "s|{{VERSION}}|$VERSION|g" -e "s|{{TAG}}|$GITHUB_REF_NAME|g" -e "s|{{APK}}|$apk|g" \
+              -e "s|{{SIZE}}|$size|g" -e "s|{{SHA256}}|$sha|g" "$RUNNER_TEMP/notes-stage.md" > "$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md"
+
+      # The release itself: a full release (Latest) with the APK as an asset.
+      # prerelease: false + make_latest: true. The launcher checks android-v*
+      # tags + wwe2k17-android-*.apk assets, so this is the release it offers
+      # as an update on the phone. Re-running a tag workflow after its
+      # release was created re-uses that release; if the release step fails
+      # on the existing asset, delete the release and re-run the tag.
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        uses: softprops/action-gh-release@v3
+        with:
+          name: WWE 2K17 Android ${{ steps.version.outputs.version }}
+          body_path: ${{ runner.temp }}/release-notes.md
+          files: ${{ steps.apk.outputs.apk_path }}
+          generate_release_notes: false
+          prerelease: false
+          make_latest: true
+
+      # When any step fails, keep the build logs: the step logs only show
+      # the last error lines, and the detailed log (sdk_build, codegen,
+      # game build) would be gone with the runner. Only runs on failure.
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wwe2k17-logs-${{ github.run_number }}
+          path: logs
+          if-no-files-found: ignore
+          retention-days: 7
