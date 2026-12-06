@@ -12,13 +12,17 @@
 # gates (LLVM 20+, Visual Studio 2022, Android SDK packages), the
 # decrypt steps (ci/default.xex.enc + ci/default.xexp.enc are in the
 # repo and secret XEX_KEY is set), the PC SDK build (ReXGlue v0.10.1 +
-# patches/sdk — all four patches verified to apply to the v0.10.1 tag),
-# the native-deps fetch (plume + reblue-XenosRecomp at the pinned
-# commits, patches/native applied — the native renderer needs them
-# before any cmake configure), the Android SDK source prepare step
-# (same tag, local branch android, same four patches), the codegen step,
-# the full Android chain (tools/android/build_all.ps1: SDK -> game lib
-# -> launcher -> APK), and the APK checks (page alignment + check_apk.py).
+# patches/sdk — all four patches verified to apply to the v0.10.1 tag
+# on an LF checkout; the patches themselves are pinned to LF in
+# .gitattributes, and every clone that takes them passes
+# -c core.autocrlf=false, because a CRLF patch cannot apply to the
+# SDK's LF sources), the native-deps fetch (plume +
+# reblue-XenosRecomp at the pinned commits, patches/native applied —
+# the native renderer needs them before any cmake configure), the
+# Android SDK source prepare step (same tag, local branch android,
+# same four patches), the codegen step, the full Android chain
+# (tools/android/build_all.ps1: SDK -> game lib -> launcher -> APK),
+# and the APK checks (page alignment + check_apk.py).
 #
 # Release steps (tag builds only, same job):
 #   - Release key: the release keystore from secrets KEYSTORE_BASE64 +
@@ -47,9 +51,12 @@
 #     offers as an update on the phone.
 #
 # What is NOT ready yet, and will fail with a clear message:
-#   - The code has never been built: no run of this workflow has gone
-#     green yet, on any step. The first run is the proof of the whole
-#     chain, not a formality.
+#   - No run of this workflow has gone green yet. Codegen PC went
+#     green in dev run #2, but the chain is unproven past the Android
+#     SDK source prepare step (run #2 failed there: the SDK patches
+#     did not apply to a CRLF checkout — the line-ending fix above
+#     is in this file, and run #3 is its proof). The first green run
+#     is the proof of the whole chain, not a formality.
 #   - The shader seed for a release APK: tools/make_shader_seed.ps1 packs
 #     it from a PC run's cache, and CI never runs the game, so a tag
 #     build needs the encrypted seed (ci/shader_seed.bin.enc, secret
@@ -388,10 +395,22 @@ jobs:
           $xenosPatch = (Resolve-Path 'patches\native\reblue-xenosrecomp.patch').Path
 
           # plume (zolaware/plume): the renderer library.
+          # Line endings: the patches are pinned to LF (.gitattributes:
+          # *.patch text eol=lf) and git apply needs the patch and the
+          # target file to share line endings, so these trees must check
+          # out LF too. plume has no .gitattributes of its own, so a
+          # Windows runner's default (core.autocrlf=true) would check
+          # it out as CRLF and the patch would fail here — the same
+          # trap that killed dev run #2 at the SDK prepare step. The
+          # -c flag covers the clone's own checkout; the config line
+          # covers the checkout of the pinned commit below (a file
+          # unchanged between the two checkouts would otherwise keep
+          # the first checkout's endings).
           if (-not (Test-Path native-deps\plume\CMakeLists.txt)) {
             if (Test-Path native-deps\plume) { Remove-Item -Recurse -Force native-deps\plume }
-            git clone https://github.com/zolaware/plume.git native-deps\plume
+            git -c core.autocrlf=false clone https://github.com/zolaware/plume.git native-deps\plume
             if ($LASTEXITCODE -ne 0) { throw "plume clone failed" }
+            git -C native-deps\plume config core.autocrlf false
             git -C native-deps\plume fetch --depth 1 origin $plumeCommit
             if ($LASTEXITCODE -ne 0) { throw "could not fetch plume at $plumeCommit (see patches/native/README.md for the pin)" }
             git -C native-deps\plume checkout -b ci $plumeCommit
@@ -416,10 +435,14 @@ jobs:
           "plume: $(git -C native-deps\plume rev-parse --short HEAD)"
 
           # reblue-XenosRecomp (hedge-dev/XenosRecomp): the shader translator.
+          # Same line-ending trap as plume above (no .gitattributes in
+          # that repo either): clone and check out with core.autocrlf
+          # off, so the tree stays LF like the patch.
           if (-not (Test-Path native-deps\reblue-XenosRecomp\XenosRecomp\shader_recompiler.cpp)) {
             if (Test-Path native-deps\reblue-XenosRecomp) { Remove-Item -Recurse -Force native-deps\reblue-XenosRecomp }
-            git clone https://github.com/hedge-dev/XenosRecomp.git native-deps\reblue-XenosRecomp
+            git -c core.autocrlf=false clone https://github.com/hedge-dev/XenosRecomp.git native-deps\reblue-XenosRecomp
             if ($LASTEXITCODE -ne 0) { throw "XenosRecomp clone failed" }
+            git -C native-deps\reblue-XenosRecomp config core.autocrlf false
             git -C native-deps\reblue-XenosRecomp fetch --depth 1 origin $xenosCommit
             if ($LASTEXITCODE -ne 0) { throw "could not fetch XenosRecomp at $xenosCommit (see patches/native/README.md for the pin)" }
             git -C native-deps\reblue-XenosRecomp checkout -b ci $xenosCommit
@@ -505,22 +528,46 @@ jobs:
       # sdk_commit.txt stamps zero uncommitted edits. A patch that does
       # not apply fails this step hard: a build without patch 0004
       # (SetVulkanLoaderOverride) would only die later at the game link.
-      # Skipped when the cache step above restored the source.
+      # The clone is skipped when the cache step above restored the
+      # source; the patch loop below still runs, because a restored
+      # tree can lack the patches.
+      #
+      # Line endings: the SDK pins its sources to LF (its own
+      # .gitattributes: * text=auto eol=lf) and git apply needs the
+      # patch and the target file to share line endings, so the patches
+      # are pinned to LF too (.gitattributes: *.patch text eol=lf).
+      # The clone below also passes -c core.autocrlf=false, the way
+      # tools/build-sdk.ps1 does: without it, a Windows runner's
+      # default (core.autocrlf=true) would check the patches out as
+      # CRLF and every patch would fail here — that is what killed
+      # dev run #2 (the PC step only warned and built an unpatched
+      # SDK instead; build-sdk.ps1 now fails hard too).
+      #
+      # The patch loop runs on every run, not only on a fresh clone
+      # (reverse-check first, so an already-patched tree is a no-op):
+      # a cache restore can bring the source without the patches, and
+      # a fresh clone needs them.
       - name: Prepare ReXGlue SDK source (Android)
         shell: pwsh
         run: |
           $sdk = 'thirdparty\rexglue-sdk-src'
           if (-not (Test-Path "$sdk\CMakeLists.txt")) {
-            git clone --depth 1 --branch v0.10.1 --recurse-submodules --shallow-submodules https://github.com/rexglue/rexglue-sdk.git $sdk
+            git -c core.autocrlf=false clone --depth 1 --branch v0.10.1 --recurse-submodules --shallow-submodules https://github.com/rexglue/rexglue-sdk.git $sdk
             if ($LASTEXITCODE -ne 0) { throw "SDK source clone failed" }
             git -C $sdk checkout -b android
             if ($LASTEXITCODE -ne 0) { throw "could not create the local branch android in $sdk" }
-            foreach ($patch in (Get-ChildItem 'patches\sdk\*.patch' | Sort-Object Name)) {
-              git -C $sdk apply --check --whitespace=nowarn $patch.FullName
-              if ($LASTEXITCODE -ne 0) { throw "patch does not apply to the v0.10.1 SDK source: $($patch.Name)" }
-              git -C $sdk apply --whitespace=nowarn $patch.FullName
-              if ($LASTEXITCODE -ne 0) { throw "patch failed to apply: $($patch.Name)" }
-            }
+          }
+          $patched = $false
+          foreach ($patch in (Get-ChildItem 'patches\sdk\*.patch' | Sort-Object Name)) {
+            git -C $sdk apply --check --reverse --whitespace=nowarn $patch.FullName 2>$null
+            if ($LASTEXITCODE -eq 0) { continue }  # already in the tree
+            git -C $sdk apply --check --whitespace=nowarn $patch.FullName
+            if ($LASTEXITCODE -ne 0) { throw "patch does not apply to the v0.10.1 SDK source: $($patch.Name)" }
+            git -C $sdk apply --whitespace=nowarn $patch.FullName
+            if ($LASTEXITCODE -ne 0) { throw "patch failed to apply: $($patch.Name)" }
+            $patched = $true
+          }
+          if ($patched) {
             git -C $sdk add -A
             git -C $sdk -c user.name="WWE 2K17 CI" -c user.email="wwe2k17-ci@local" commit -q -m "WWE 2K17 CI: SDK patches"
             if ($LASTEXITCODE -ne 0) { throw "could not commit the SDK patches in $sdk" }
@@ -607,12 +654,16 @@ jobs:
           Add-Content $env:GITHUB_OUTPUT "apk_name=$($apk.Name)"
           "APK: $($apk.Name) ({0:N1} MB)" -f ($apk.Length / 1MB)
 
+      # Dev APKs are beta artifacts: they live 7 days, then expire.
+      # (A tag build uploads the release APK here too, but that file
+      # also lives on the GitHub Release permanently, so nothing is
+      # lost when this artifact expires.)
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ steps.apk.outputs.apk_name }}
           path: ${{ steps.apk.outputs.apk_path }}
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
       # The release version, without the tag prefix: android-v1.0.0 -> v1.0.0.
       # The tag was already checked against android/VERSION by the Build

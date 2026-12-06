@@ -72,12 +72,12 @@ foreach ($c in @($env:JAVA_HOME, "C:\Program Files\Java\jdk-17*", "C:\Program Fi
 if ($Jdk) { $env:JAVA_HOME = $Jdk } else { $AndroidMissing.Add("JDK 17+ (JAVA_HOME, or C:\Program Files\Java\jdk-17*)") }
 
 # -- Android SDK pieces -------------------------------------------------------------------------------------------
-$Ndk = Get-NewestChild "$AndroidSdk\ndk"
+$Ndk = if ($env:WWE2K17_NDK_VERSION -and (Test-Path "$AndroidSdk\ndk\$env:WWE2K17_NDK_VERSION")) { "$AndroidSdk\ndk\$env:WWE2K17_NDK_VERSION" } else { Get-NewestChild "$AndroidSdk\ndk" }  # the workflow pins the NDK (WWE2K17_NDK_VERSION); newest only when it is not set
 if ($Ndk) { $env:ANDROID_NDK_HOME = $Ndk } else { $AndroidMissing.Add("Android NDK (sdkmanager --install `"nDK;<version>`")") }
 $Llvm = if ($Ndk) { "$Ndk\toolchains\llvm\prebuilt\windows-x86_64\bin" } else { $null }
 if (-not $Llvm -or -not (Test-Path "$Llvm\llvm-strip.exe")) { $AndroidMissing.Add("NDK LLVM tools (llvm-strip.exe under $Ndk\toolchains\llvm\prebuilt\windows-x86_64\bin)") }
 $NdkToolchainFile = if ($Ndk) { "$Ndk\build\cmake\android.toolchain.cmake" } else { $null }
-$BuildTools = Get-NewestChild "$AndroidSdk\build-tools"
+$BuildTools = if ($env:WWE2K17_BUILD_TOOLS_VERSION -and (Test-Path "$AndroidSdk\build-tools\$env:WWE2K17_BUILD_TOOLS_VERSION")) { "$AndroidSdk\build-tools\$env:WWE2K17_BUILD_TOOLS_VERSION" } else { Get-NewestChild "$AndroidSdk\build-tools" }  # pinned by the workflow (WWE2K17_BUILD_TOOLS_VERSION); newest only when it is not set
 if (-not $BuildTools) { $AndroidMissing.Add("Android build-tools (sdkmanager --install `"build-tools;36.0.0`")") }
 $AndroidJar = "$AndroidSdk\platforms\android-$ApiLevel\android.jar"
 if (-not (Test-Path $AndroidJar)) { $AndroidMissing.Add("Android platform android-$ApiLevel (sdkmanager --install `"platforms;android-$ApiLevel`")") }

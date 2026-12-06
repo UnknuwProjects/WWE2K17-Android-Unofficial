@@ -49,7 +49,7 @@ foreach ($patch in (Get-ChildItem "$Root\patches\sdk\*.patch" | Sort-Object Name
     if ($LASTEXITCODE -eq 0) { continue }  # already in the tree
     cmd /c "git -C `"$Src`" apply --check --whitespace=nowarn `"$($patch.FullName)`" >nul 2>nul"
     if ($LASTEXITCODE -eq 0) { Invoke-Checked git -C $Src apply --whitespace=nowarn $patch.FullName; $applied = $true }
-    else { Write-Warning "does not apply: $($patch.Name)" }
+    else { throw "patch does not apply to the v0.10.1 SDK source: $($patch.Name) (a build without it is not trusted: patch 0004's SetVulkanLoaderOverride is what the game links against)" }
 }
 if ($applied) {
     Invoke-Checked git -C $Src add -A
