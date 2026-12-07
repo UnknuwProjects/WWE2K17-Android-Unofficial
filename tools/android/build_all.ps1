@@ -15,10 +15,10 @@
 # ReXGlue v0.10.1, package com.unknuw.wwe2k17.unofficial, storage
 # 0/WWE2K17. No stream / stream-free game variants, no compile queue,
 # no sccache: 2K17 has one game library.
-param([string]$Run = '', [switch]$Release, [switch]$Install)
+param([string]$Run = '', [switch]$Release, [switch]$Install, [switch]$KeepGoing)
 . "$PSScriptRoot\env.ps1"
 if (-not $Run.Trim()) { $Run = 'b' + (Get-Date -Format 'yyyyMMdd_HHmm'); "build_all.ps1: -Run $Run" }
-$relArgs = @(); if ($Release) { $relArgs += '-Release' }
+$relArgs = @(); if ($Release) { $relArgs += '-Release' }; if ($KeepGoing) { $relArgs += '-KeepGoing' }
 
 function Invoke-Step([string]$Script, [string[]]$StepArgs, [string]$Missing) {
     if (-not (Test-Path $Script)) {

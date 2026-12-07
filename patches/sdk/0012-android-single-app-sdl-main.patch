@@ -1,0 +1,234 @@
+# ReXGlue SDK v0.10.1 patch: one app per library on Android, and a real SDL_main entry point.
+#
+# Dev run #12 failed at step 21 (Build Android) in the game build, while
+# compiling the SDK-provided src/ui/windowed_app_main_sdl.cpp (the SDK
+# part itself passed: librexruntime.so 79.2 MB, librexgpu-xenos.so
+# 42.0 MB). The only compiler error in the raw log:
+#   windowed_app_main_sdl.cpp:58:58: error: no member named
+#   'GetWindowedAppCreator' in namespace 'rex::ui'
+# The "-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Failed" / ICONV /
+# HAVE_ARM_MODE lines are CMake feature-test negatives, not errors.
+#
+# Root cause: the SDK's own entry-point file and its own header disagree
+# on Android. include/rex/ui/windowed_app.h defines
+# XE_UI_WINDOWED_APPS_IN_LIBRARY 1 under REX_PLATFORM_ANDROID, so on
+# Android REX_DEFINE_APP only registers the creator in a static map
+# (WindowedApp::GetCreator(identifier)) and the free function
+# rex::ui::GetWindowedAppCreator() is never declared — it only exists in
+# the #else branch, for separate executables. But
+# src/ui/windowed_app_main_sdl.cpp:58 calls that free function
+# unconditionally, and rexglue_configure_target adds the file to every
+# host target, including the Android shared library. So the v0.10.1 SDK
+# cannot build a windowed Android app at all: the game side already does
+# the right thing (src/main.cpp:19 REX_DEFINE_APP(wwe2k17, ...)), and
+# nothing in the SDK or the game ever calls GetCreator("wwe2k17") — a
+# grep of the whole SDK tree finds XE_UI_WINDOWED_APPS_IN_LIBRARY only
+# in windowed_app.h and windowed_app.cpp.
+#
+# The same file holds the next failure behind this one, so this patch
+# fixes both at once. The v0.10.1 file defines a plain main() for every
+# non-Windows platform, but a shared library has no main: SDL's Java
+# activity loads libmain.so and calls SDL_main, and no SDL_main symbol
+# exists anywhere in the game (the repo's own comments say libmain.so
+# holds SDL_main — CMakeLists.txt:40, GameActivity.java:312 — but
+# nothing defines it). A build with only the header fix would go green
+# and then fail to start on the phone. The file also never runs the
+# Android start-up the runtime needs: memory::AndroidInitialize and
+# thread::AndroidInitialize are defined in v0.10.1 but called by
+# nothing, and rex::InitializeAndroidSystemForApplicationContext (the
+# one call that would run them, declared in include/rex/system.h:23)
+# is defined nowhere — the same class of gap patch 0011 fixed for the
+# content-URI opener. Without the memory init, the ASharedMemory_create
+# pointer stays null and CreateFileMappingHandle (called from
+# src/system/xmemory.cpp:143) falls back to /dev/ashmem, which is
+# disabled for apps targeting API 29 and up — the game targets 36.
+#
+# The fix follows the shape WWE 2K14 already shipped for its v0.10.0
+# SDK (patches/rexglue-sdk/full/031-session63-64-android.diff), adapted
+# to 2K17 and v0.10.1:
+#   - windowed_app.h: drop the Android XE_UI_WINDOWED_APPS_IN_LIBRARY
+#     define, so Android uses the same single-app REX_DEFINE_APP as the
+#     other platforms and GetWindowedAppCreator() exists.
+#   - windowed_app_main_sdl.cpp: an Android SDL_main (exported C) that
+#     makes $WWE2K17_FILES_DIR — set by GameActivity before SDL starts
+#     — the working folder and HOME, runs the Android system init,
+#     calls RunWindowedApp, then shuts the Android pieces down.
+#   - src/core/android.cpp (new): the missing definitions —
+#     rex::InitializeAndroidSystemForApplicationContext /
+#     ShutdownAndroidSystem (memory + thread + filesystem init, in that
+#     order, shutdown in reverse) and the filesystem::AndroidInitialize /
+#     Shutdown no-ops. GetAndroidApiLevel is NOT redefined here: patch
+#     0008 already supplies it (include/rex/main_android.h). Neither is
+#     filesystem::IsAndroidContentUri: nothing references it, and patch
+#     0011 already settled that an unreferenced declaration needs no
+#     stub.
+#   - src/core/CMakeLists.txt: compile android.cpp into rexcore on
+#     Android, inside the existing UNIX source list.
+#
+# Alternatives considered:
+#   - Teach windowed_app_main_sdl.cpp to call
+#     WindowedApp::GetCreator("wwe2k17") on Android: the identifier is
+#     game-specific, so an SDK file would hard-code the game's name.
+#     Rejected.
+#   - Skip SDL_main and the system init, fixing only the compile
+#     error: leaves a green build that cannot start (no SDL_main) and
+#     cannot map shared memory (no ASharedMemory). Rejected — the same
+#     round would come straight back.
+#   - Define the init functions in the game target instead of rexcore:
+#     they are SDK-declared runtime symbols; the game library is the
+#     wrong layer for them. Rejected.
+#
+# What the parent must verify before pushing: the NDK r29 compile repro
+# in work/2K17-DEV-RUN-81.md (windowed_app_main_sdl.cpp before/after,
+# plus a link check that SDL_main and
+# rex::InitializeAndroidSystemForApplicationContext resolve), and that
+# the patch applies cleanly (git apply --check) to a pristine v0.10.1
+# checkout with patches 0001-0011 already applied. The PC build is
+# untouched: every change is behind REX_PLATFORM_ANDROID or ANDROID,
+# and the header change is a no-op where the define never fired.
+diff --git a/include/rex/ui/windowed_app.h b/include/rex/ui/windowed_app.h
+index 50638d6..ce08f39 100644
+--- a/include/rex/ui/windowed_app.h
++++ b/include/rex/ui/windowed_app.h
+@@ -24,10 +24,14 @@
+ #include <rex/platform.h>
+ #include <rex/ui/windowed_app_context.h>
+ 
+-#if REX_PLATFORM_ANDROID
+-// Multiple apps in a single library instead of separate executables.
+-#define XE_UI_WINDOWED_APPS_IN_LIBRARY 1
+-#endif
++// WWE 2K17 Android port: Xenia defined XE_UI_WINDOWED_APPS_IN_LIBRARY on
++// Android (several apps in one library, picked by name), but a ReXGlue
++// title is one app in its own library (libmain.so, entry SDL_main), so
++// Android uses the same single-app REX_DEFINE_APP as the other platforms.
++// Without this, REX_DEFINE_APP only registers the creator in a map that
++// nothing reads, and the free GetWindowedAppCreator() that
++// windowed_app_main_sdl.cpp calls is never declared. (Same fix WWE 2K14
++// shipped for its v0.10.0 SDK.)
+ 
+ namespace rex {
+ namespace ui {
+diff --git a/src/ui/windowed_app_main_sdl.cpp b/src/ui/windowed_app_main_sdl.cpp
+index 77bb1dc..4b89840 100644
+--- a/src/ui/windowed_app_main_sdl.cpp
++++ b/src/ui/windowed_app_main_sdl.cpp
+@@ -34,6 +34,12 @@
+ #include <shellapi.h>
+ #endif
+ 
++#if REX_PLATFORM_ANDROID
++#include <unistd.h>
++
++#include <rex/system.h>
++#endif
++
+ namespace {
+ 
+ int RunWindowedApp(int argc, char** argv) {
+@@ -124,6 +130,27 @@ int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE hinstance_prev, LPWSTR comman
+   return RunWindowedApp(static_cast<int>(argv_ptrs.size()), argv_ptrs.data());
+ }
+ 
++#elif REX_PLATFORM_ANDROID
++
++// WWE 2K17 Android port: SDL's Java activity loads the game library
++// (libmain.so) and calls SDL_main on its own thread, so this file has to
++// provide it — a plain main() is never called in a shared library.
++// GameActivity sets WWE2K17_FILES_DIR before SDL starts; it becomes the
++// working folder (so logs/ and the user folder land there, the way the PC
++// build keeps them next to its exe) and HOME.
++extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char* argv[]) {
++  if (const char* files_dir = std::getenv("WWE2K17_FILES_DIR"); files_dir && *files_dir) {
++    chdir(files_dir);
++    setenv("HOME", files_dir, 1);
++  }
++  if (!rex::InitializeAndroidSystemForApplicationContext()) {
++    return EXIT_FAILURE;
++  }
++  int result = RunWindowedApp(argc, argv);
++  rex::ShutdownAndroidSystem();
++  return result;
++}
++
+ #else
+ 
+ int main(int argc, char* argv[]) {
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 99046c5..7cb24ec 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -74,6 +74,16 @@ elseif(UNIX)
+         system_posix.cpp
+         threading_posix.cpp
+     )
++
++    if(ANDROID)
++        # WWE 2K17 Android port: the Android system glue
++        # (rex::InitializeAndroidSystemForApplicationContext, called from
++        # the game's SDL_main) lives here, next to the POSIX sources it
++        # initializes. The file itself is guarded by
++        # REX_PLATFORM_ANDROID, and the rest of the list stays shared
++        # with Linux/macOS.
++        target_sources(rexcore PRIVATE android.cpp)
++    endif()
+ endif()
+ 
+ # Xenos data-format layer (stateless; headers under include/rex/graphics/).
+diff --git a/src/core/android.cpp b/src/core/android.cpp
+new file mode 100644
+index 0000000..ece54cd
+--- /dev/null
++++ b/src/core/android.cpp
+@@ -0,0 +1,51 @@
++/**
++ * @file        rex/core/android.cpp
++ * @brief       Android system glue: start-up / shut-down of the Android pieces
++ *
++ * @license     BSD 3-Clause License
++ *              See LICENSE file in the project root for full license text.
++ *
++ * WWE 2K17 Android port. The SDK declares these (rex/system.h,
++ * rex/filesystem.h) without an Android implementation in this tree, and
++ * the game's SDL_main entry point (src/ui/windowed_app_main_sdl.cpp)
++ * calls InitializeAndroidSystemForApplicationContext before the app
++ * runs. Without it, memory::AndroidInitialize never runs, so the
++ * ASharedMemory_create pointer it resolves stays null and file mappings
++ * fall back to /dev/ashmem, which is disabled for apps targeting API 29
++ * and up. Game files reach the runtime as plain paths, so content://
++ * URIs are not opened here — filesystem::AndroidInitialize is a no-op,
++ * the same as WWE 2K14's.
++ */
++
++#include <rex/platform.h>
++#if REX_PLATFORM_ANDROID
++
++#include <rex/filesystem.h>
++#include <rex/memory/utils.h>
++#include <rex/system.h>
++#include <rex/thread.h>
++
++namespace rex {
++
++bool InitializeAndroidSystemForApplicationContext() {
++  memory::AndroidInitialize();
++  thread::AndroidInitialize();
++  filesystem::AndroidInitialize();
++  return true;
++}
++
++void ShutdownAndroidSystem() {
++  filesystem::AndroidShutdown();
++  thread::AndroidShutdown();
++  memory::AndroidShutdown();
++}
++
++namespace filesystem {
++
++void AndroidInitialize() {}
++void AndroidShutdown() {}
++
++}  // namespace filesystem
++}  // namespace rex
++
++#endif  // REX_PLATFORM_ANDROID
