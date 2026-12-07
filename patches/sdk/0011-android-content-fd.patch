@@ -1,0 +1,85 @@
+# ReXGlue SDK v0.10.1 patch: define the missing Android content-URI opener.
+#
+# Dev run #9 failed at step 21 (Build Android) in the Android SDK build,
+# at the link of librexruntime.so (ninja [687/791] — every compile step
+# passed, so the R77 fix held):
+#   ld.lld: error: undefined symbol: rex::filesystem::OpenAndroidContentFileDescriptor(std::__ndk1::basic_string_view<char, std::__ndk1::char_traits<char>>, char const*)
+#   >>> referenced by mapped_memory_posix.cpp:137
+# That is the only error in the raw log: 2 "error:" lines total, both this
+# one link failure, and the control fragment "lost communication" is absent
+# from the raw log — the rendered-log reading was validated this time.
+#
+# Root cause: the function is declared but never defined. include/rex/
+# filesystem.h:133 declares rex::filesystem::OpenAndroidContentFileDescriptor
+# under REX_PLATFORM_ANDROID, and src/core/mapped_memory_posix.cpp:137 calls
+# it from MappedMemory::OpenForAndroidContentUri, but no translation unit in
+# v0.10.1 defines it — the name appears nowhere else in the tree. Upstream
+# has no fix to mirror: current upstream main has dropped the name entirely
+# (and the whole src/core/filesystem_posix.cpp file) in a restructure, so
+# this gap only exists on the v0.10.1 line. It is the same class of gap as
+# the missing rex/main_android.h from run #7: an Android-only declaration
+# whose definition never landed.
+#
+# The link fails even though nothing calls the function. rexcore is an
+# OBJECT library, so every one of its objects lands in librexruntime.so,
+# and the link runs with -Wl,--no-undefined --gc-sections: exported symbols
+# are GC roots, so the reference inside OpenForAndroidContentUri has to
+# resolve whether or not the function is ever called at runtime. A grep of
+# the whole SDK tree and the game repo confirms nothing calls it — no caller
+# of OpenForAndroidContentUri or OpenAndroidContentFileDescriptor exists
+# anywhere — so the reference only ever fires if someone calls
+# OpenForAndroidContentUri.
+#
+# The fix defines the function in src/core/filesystem_posix.cpp, next to
+# the rest of the POSIX filesystem implementation, under
+# REX_PLATFORM_ANDROID. It returns -1: opening a content:// URI needs the
+# Android ContentResolver, which is only reachable through JNI, and rexcore
+# has no JNI bridge — no JavaVM is stored anywhere in the core library —
+# so there is no real implementation to call into, and building one is a
+# feature, not a patch-round fix. Returning -1 is the failure the only
+# caller already handles: OpenForAndroidContentUri returns nullptr on a
+# negative descriptor. That is also the right behavior for this game: the
+# launcher copies files picked through the system picker onto plain
+# storage paths before handing them to the runtime, so content URIs never
+# reach this code in practice.
+#
+# Two sibling declarations in the same header block were checked and
+# deliberately left alone: rex::filesystem::IsAndroidContentUri and
+# rex::filesystem::AndroidInitialize/AndroidShutdown are also declared
+# without a definition, but nothing references them anywhere in the SDK
+# or the game, and an unreferenced declaration cannot fail a link — the
+# raw log proves it, with exactly one undefined symbol. The same holds
+# for rex::InitializeAndroidSystemForApplicationContext /
+# rex::ShutdownAndroidSystem (include/rex/system.h:23-24): declared,
+# never defined, never referenced. Defining stubs for dead declarations
+# would be scope creep; if a caller ever appears, it will fail the same
+# loud way this one did.
+diff --git a/src/core/filesystem_posix.cpp b/src/core/filesystem_posix.cpp
+index ef5bdf4..22fe8a1 100644
+--- a/src/core/filesystem_posix.cpp
++++ b/src/core/filesystem_posix.cpp
+@@ -302,5 +302,24 @@ std::vector<FileInfo> ListFiles(const std::filesystem::path& path) {
+   return result;
+ }
+ 
++#if REX_PLATFORM_ANDROID
++// Opening a content:// URI needs the Android ContentResolver, which is only
++// reachable through JNI — and rexcore has no JNI bridge (no JavaVM is stored
++// anywhere in the core library), so there is no real implementation to call
++// into here. Nothing in the SDK or the game calls this function: the game
++// copies files picked through the system picker onto plain storage paths
++// before handing them to the runtime, so content URIs never reach
++// MappedMemory::OpenForAndroidContentUri. The definition still has to exist:
++// OpenForAndroidContentUri references it from inside rexcore itself, and the
++// librexruntime.so link runs with --no-undefined, so a declaration without
++// a definition fails the link even though nothing calls it. Return -1 so a
++// future caller gets the same failure OpenForAndroidContentUri already
++// handles (it returns nullptr), instead of a link error. A real
++// implementation belongs with a JNI ContentResolver bridge, not here.
++int OpenAndroidContentFileDescriptor(const std::string_view /*uri*/, const char* /*mode*/) {
++  return -1;
++}
++#endif  // REX_PLATFORM_ANDROID
++
+ }  // namespace filesystem
+ }  // namespace rex
