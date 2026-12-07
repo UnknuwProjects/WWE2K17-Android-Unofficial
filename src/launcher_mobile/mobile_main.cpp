@@ -48,6 +48,8 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -74,6 +76,7 @@ const char* kRepo = "UnknuwProjects/WWE2K17-Android-Unofficial";
 const char* kGameAddressFile = "game_address.txt";
 const char* kRestartMarker = "restart_play.txt";
 const char* kDriverTrialFile = "driver_trial";  // written before PLAY with a custom driver; the game deletes it
+const char* kBootTrialFile = "boot_trial";  // written before every PLAY; GameActivity deletes it on a clean quit
 
 // --- the look -------------------------------------------------------
 
@@ -167,6 +170,66 @@ std::vector<fs::path> ListDirs(const fs::path& dir) {
     if (e.is_directory(ec)) out.push_back(e.path());
   std::sort(out.begin(), out.end());
   return out;
+}
+
+// --- the first log lines --------------------------------------------
+// A run that dies in SDL_Init / window / renderer / ImGui setup never
+// reaches App::Init, so without these there is no file log at all —
+// only logcat. Best effort only: a folder that cannot be made or
+// written must never stop the launcher from starting, so every step
+// here swallows its errors and never throws.
+
+// Where the log goes this early: the files folder, the same one
+// App::Init uses (platform::FilesDir() asks LauncherActivity for it
+// over JNI; SDL's bindings are set up before SDL_main runs —
+// nativeSetupJNI in SDL_android.c — so this works before SDL_Init).
+// The game process's WWE2K17_FILES_DIR is next, then the default
+// folder (UserFolder.defaultDir(): 0/WWE2K17, the folder that also
+// holds game/ with the game data).
+fs::path EarlyLogDir() {
+  fs::path dir = platform::FilesDir();
+  if (!dir.empty()) return dir;
+  if (const char* env = std::getenv("WWE2K17_FILES_DIR"); env && *env)
+    return fs::path(env);
+  return fs::path("/storage/emulated/0/WWE2K17");
+}
+
+// Wall-clock time for the entry line, so a reader can tell a fresh
+// log from a stale one without trusting the file's date.
+std::string EarlyTimestamp() {
+  const std::time_t now = std::time(nullptr);
+  if (now == static_cast<std::time_t>(-1)) return {};
+  const std::tm* tm = std::localtime(&now);
+  if (!tm) return {};
+  char buf[32];
+  if (std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", tm) == 0) return {};
+  return buf;
+}
+
+// One line to logs/launcher.log (append, flushed at once so a crash
+// right after cannot swallow it), plus the same line to stderr for
+// logcat. Never throws, never returns a value to check.
+void EarlyLog(const char* fmt, ...) {
+  char buf[1024];
+  va_list args;
+  va_start(args, fmt);
+  std::vsnprintf(buf, sizeof(buf), fmt, args);
+  va_end(args);
+  const std::string line = std::string(buf) + "\n";
+  std::fprintf(stderr, "launcher: %s", line.c_str());
+  try {
+    std::error_code ec;
+    const fs::path dir = EarlyLogDir();
+    fs::create_directories(dir / "logs", ec);
+    if (ec) return;
+    std::ofstream out(dir / "logs" / "launcher.log", std::ios::app);
+    if (out) {
+      out << line;
+      out.flush();
+    }
+  } catch (...) {
+    // A log line is never worth crashing the launcher over.
+  }
 }
 
 }  // namespace
@@ -351,6 +414,19 @@ class App {
         status_ = T("The last driver did not start: back to the phone's driver.", "Driver terakhir tidak jalan: kembali ke driver bawaan HP.");
       }
     }
+    // The boot trial still here means the last game run never quit
+    // cleanly: GameActivity deletes it on every clean exit, so the
+    // game died after PLAY or Android killed it. The driver case
+    // already reverted above; this one is only a note, with what
+    // that run was (the marker's content: driver, DLC waiting).
+    if (fs::exists(files_dir_ / kBootTrialFile, ec)) {
+      std::string trial = ReadFile(files_dir_ / kBootTrialFile);
+      fs::remove(files_dir_ / kBootTrialFile, ec);
+      if (!trial.empty() && trial.back() == '\n') trial.pop_back();
+      Log("boot trial left (%s): the last game run never quit cleanly",
+          trial.empty() ? "?" : trial.c_str());
+      status_ = T("The last game run ended without a clean quit.", "Game terakhir berakhir tanpa keluar bersih.");
+    }
     // A chosen driver whose folder is gone (deleted) is no choice.
     if (!settings_.driver.empty() &&
         !fs::is_directory(DriversDir() / settings_.driver, ec)) {
@@ -415,6 +491,20 @@ class App {
         args.insert(args.end(), driver_args.begin(), driver_args.end());
       }
     }
+    // The boot trial: GameActivity deletes this file when the player
+    // quits cleanly, so a file still here at the next start means the
+    // game never got to quit (android/.../GameActivity.java). Its
+    // content names the suspects at this PLAY: the driver in use, and
+    // how many DLC packs are waiting in the inbox. The driver has its
+    // own trial file above (the game deletes it after 600 frames);
+    // this one covers the run itself, whatever the driver.
+    const fs::path boot_trial = files_dir_ / kBootTrialFile;
+    const std::string boot_context =
+        "driver=" + (settings_.driver.empty() ? std::string("phone")
+                                              : settings_.driver) +
+        " dlc_pending=" + std::to_string(ListFiles(DlcInbox()).size());
+    if (WriteFile(boot_trial, boot_context + "\n"))
+      args.push_back("--wwe2k17_boot_trial=" + U8(boot_trial));
     platform::TouchChoice touch;
     touch.mode = settings_.touch_mode;
     touch.size = settings_.touch_size;
@@ -1366,15 +1456,22 @@ extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char* a
 #else
 int main(int argc, char** argv) {
 #endif
+  // The first lines go to the file before anything that can fail:
+  // a run that dies in SDL_Init never reaches App::Init, and without
+  // this there is no log to send back.
+  EarlyLog("early: SDL_main entry, launcher %s, log dir %s, started %s",
+           WWE2K17_LAUNCHER_VERSION, U8(EarlyLogDir()).c_str(),
+           EarlyTimestamp().c_str());
   // SDL 3.5.0 polls the game controller on Android even when the app
   // never touches one; the poll can stall the first frames on some
   // phones, so the launcher turns it off. TODO: drop this once the
   // SDK's SDL passes the upstream fix.
   SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) != 0) {
-    std::fprintf(stderr, "launcher: SDL_Init failed: %s\n", SDL_GetError());
+    EarlyLog("early: SDL_Init failed: %s", SDL_GetError());
     return 1;
   }
+  EarlyLog("early: SDL_Init ok");
   int w = 1280, h = 720;
   platform::ScreenSize(w, h);
   SDL_Window* window = nullptr;
@@ -1384,14 +1481,16 @@ int main(int argc, char** argv) {
   window = SDL_CreateWindow("WWE 2K17", w, h, SDL_WINDOW_RESIZABLE);
 #endif
   if (!window) {
-    std::fprintf(stderr, "launcher: SDL_CreateWindow failed: %s\n", SDL_GetError());
+    EarlyLog("early: SDL_CreateWindow failed: %s", SDL_GetError());
     return 1;
   }
+  EarlyLog("early: window ok (%dx%d)", w, h);
   SDL_Renderer* renderer = SDL_CreateRenderer(window, nullptr);
   if (!renderer) {
-    std::fprintf(stderr, "launcher: SDL_CreateRenderer failed: %s\n", SDL_GetError());
+    EarlyLog("early: SDL_CreateRenderer failed: %s", SDL_GetError());
     return 1;
   }
+  EarlyLog("early: renderer ok");
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
@@ -1399,6 +1498,7 @@ int main(int argc, char** argv) {
   ApplyStyle();
   ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
   ImGui_ImplSDLRenderer3_Init(renderer);
+  EarlyLog("early: ImGui ok");
 
   App app;
   app.Init();
@@ -1429,6 +1529,7 @@ int main(int argc, char** argv) {
     SDL_Delay(16);
   }
 
+  EarlyLog("early: launcher exiting cleanly");
   ImGui_ImplSDLRenderer3_Shutdown();
   ImGui_ImplSDL3_Shutdown();
   ImGui::DestroyContext();
