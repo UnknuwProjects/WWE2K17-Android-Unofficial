@@ -1555,6 +1555,10 @@ static void LoadStatsTick() {
   // tells a disk-bound load (reads) from a CPU-bound one (cpu near 1000 ms per core) and from waiting.
   static double last_cpu_ms = 0;
   double cpu_now_ms = 0;
+#if defined(_WIN32)
+  // GetProcessTimes is Windows-only: on Android there is no process-wide CPU clock on this
+  // path, so cpu_now_ms stays 0 there and the line below reports cpu 0 ms (see CpuMs in
+  // gpu/present.cpp for the clock_gettime equivalent used for the render thread).
   {
     FILETIME created, exited, kernel, user;
     if (GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
@@ -1562,6 +1566,7 @@ static void LoadStatsTick() {
       cpu_now_ms = (ticks(kernel) + ticks(user)) / 10000.0;
     }
   }
+#endif  // _WIN32
   const double cpu_ms = cpu_now_ms - last_cpu_ms;
   last_cpu_ms = cpu_now_ms;
   if (bytes != last_bytes || mirrors != last_mirrors || pso != last_pso || fps < 55.0)
