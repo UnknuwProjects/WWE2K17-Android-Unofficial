@@ -1,0 +1,64 @@
+# ReXGlue SDK v0.10.1 patch: no -lpthread / -lrt on Android.
+#
+# Dev run #8 failed at step 21 (Build Android) in the Android SDK
+# build, at the link of librexruntime.so:
+#   ld.lld: error: unable to find library -lpthread
+#   ld.lld: error: unable to find library -lrt
+#   clang++: error: linker command failed with exit code 1
+# The build had compiled clean - every error in the raw log is this
+# link failure, and the run #7 errors (missing rex/main_android.h,
+# undefined GetAndroidApiLevel) are gone, so the R76 fixes held.
+#
+# The flags come from src/core/CMakeLists.txt: on any UNIX system
+# except Apple, rexcore links pthread, rt and dl as plain library
+# names, which CMake turns into -lpthread -lrt -ldl. Android counts
+# as UNIX, so the flags land on the Android link line too. But Bionic
+# (Android libc) has no separate libpthread or librt: the pthread and
+# realtime functions live in libc, and the NDK ships neither
+# libpthread.so nor librt.so - verified in the NDK r27 and r28
+# sysroots at API 28 (libdl.so and libc.so are there, libpthread.so
+# and librt.so are not). The -ldl flag is fine, which is why the
+# linker never complained about it.
+#
+# The fix is an Android branch in the same block: on Android rexcore
+# links only dl. Linux and macOS are untouched, and the PC build
+# never sets ANDROID, so it cannot take this branch. The variable is
+# set by CMake itself for any Android target (Platform/
+# Android-Initialize.cmake sets ANDROID to 1), not by anything in
+# this repo, so it holds for the NDK toolchain CI uses.
+#
+# rexcore is an OBJECT library, so its PRIVATE link libraries travel
+# as link-only dependencies to every consumer: rexruntime
+# (librexruntime.so, the target that failed), rexcodegen and the
+# rexglue CLI. Fixing it here fixes all of them at once.
+#
+# The other link lines in the SDK were checked and do not have the
+# same problem: every other target_link_libraries in the SDK's own
+# CMake uses CMake targets or Windows-only libraries. The vendored
+# libraries that link threads go through CMake's FindThreads instead
+# of naming -lpthread: glslang's OSDependent links
+# ${CMAKE_THREAD_LIBS_INIT} when cross-compiling, and FindThreads
+# resolves that to empty on Android because the pthread functions
+# compile against libc alone (checked in the FindThreads module of
+# CMake 3.22, 3.28 and 3.31); SDL3 handles Android explicitly and
+# uses -pthread, a compile flag, not -lpthread; Tracy is off for
+# this build. So there is no second latent -lpthread waiting behind
+# this one in the SDK link.
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -99,7 +99,14 @@ target_include_directories(rexcore PRIVATE
+ )
+ 
+ if(APPLE)
+     target_link_libraries(rexcore PRIVATE pthread)
++elseif(ANDROID)
++    # Bionic (Android libc) has no separate libpthread or librt: the
++    # pthread and realtime functions live in libc, and the NDK ships
++    # neither libpthread.so nor librt.so, so -lpthread and -lrt fail
++    # the link. Keep dl: the NDK still ships a libdl.so stub, and
++    # dynlib_posix.cpp uses dlopen/dlsym.
++    target_link_libraries(rexcore PRIVATE dl)
+ elseif(UNIX)
+     target_link_libraries(rexcore PRIVATE pthread rt dl)
+ endif()
