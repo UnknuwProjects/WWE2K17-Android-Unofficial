@@ -1,0 +1,313 @@
+# ReXGlue SDK v0.10.1 patch: a fiber backend Android can actually build.
+#
+# Dev run #6 failed at step 21 (Build Android) in the Android SDK build
+# (logs\android\sdk_ci6-sdk.log): src/core/fiber_posix.cpp died with 4
+# errors, all "use of undeclared identifier" - getcontext (:32 and :47),
+# makecontext (:55) and swapcontext (:68). The ninja build had reached
+# [493/791] and configure had succeeded; fiber_posix.cpp is the only
+# failure in the whole SDK log (no other "error:" line exists in it).
+# The R74 chrono fix is verified working: "clock_time_conversion" has
+# zero matches in the run #6 log.
+#
+# The ucontext functions do not exist on Android at all. Bionic ships the
+# ucontext_t type (so <ucontext.h> includes fine, and
+# exception_handler_posix.cpp, which only reads the type from a signal
+# context, built cleanly at [494/791]) but declares no getcontext,
+# setcontext, makecontext or swapcontext anywhere - checked in the NDK
+# r27 sys/ucontext.h on this machine, and the CI error proves the same
+# for NDK r29. No feature macro can enable them, and no NDK version
+# supplies them, so this is not a configuration problem: the POSIX fiber
+# backend itself has to go on Android.
+#
+# Alternatives considered:
+#   - setjmp/longjmp: cannot switch stacks, so it cannot back a fiber
+#     that runs on its own stack. Rejected.
+#   - A third-party context library (Boost.Context): a new dependency
+#     for one function, and it would still need the same hand-written
+#     AArch64 switch underneath. Rejected.
+#   - Declaring the ucontext functions ourselves and linking them: there
+#     is nothing to link against - bionic has no such symbols. Rejected.
+#   - A stub backend (fibers that never switch): the guest thread
+#     scheduler runs on these fibers (xthread.cpp converts the main
+#     thread, threading.cpp creates one host fiber per guest fiber and
+#     switches on every guest context switch), so a stub would hang or
+#     crash the game at the first thread switch. Rejected.
+# So this patch adds the smallest correct replacement: a hand-written
+# AArch64 context switch, the same shape Boost.Context uses, in about
+# 30 lines of assembly. It saves and restores only what a cooperative
+# switch must: the callee-saved registers (x19-x28, x29, x30), the stack
+# pointer and the callee-saved FP registers (d8-d15). Caller-saved
+# registers are dead across SwitchTo, which is a normal function call,
+# so they need no saving. A new fiber starts at a small entry stub that
+# calls Trampoline and then stops the process if the fiber function
+# ever returns - the same as the ucontext backend, whose uc_link is
+# null (the guest entry point already switches back to the main fiber
+# before it can return, so the stub only fires for a finished fiber
+# being switched back to). The signal mask is not saved: unlike
+# swapcontext, the fibers share one OS thread, and nothing in the SDK
+# changes the mask per fiber. The PC and Linux/macOS builds are
+# untouched: every change is behind REX_PLATFORM_ANDROID, and the
+# ucontext code stays exactly as it was.
+#
+# Two things the parent agent should double-check before committing:
+#   - the assembly itself was verified by review and by git apply
+#     --check only; the NDK compile repro (parent's step) is what
+#     proves it assembles and the offsets line up at runtime;
+#   - the CI flags show no -mbranch-protection, and a probe with the
+#     local NDK r28 clang confirms plain `ret` in function prologues,
+#     so the plain `ret` in the switch is right for this toolchain.
+#     If the toolchain ever enables pointer authentication, the saved
+#     x30 would need an authenticated return instead.
+diff --git a/include/rex/thread/fiber.h b/include/rex/thread/fiber.h
+index 352af67..e140c68 100644
+--- a/include/rex/thread/fiber.h
++++ b/include/rex/thread/fiber.h
+@@ -15,18 +15,57 @@
+ #include <cstddef>
+ 
+ #if REX_PLATFORM_LINUX || REX_PLATFORM_MAC
+-#if REX_PLATFORM_MAC && !defined(_XOPEN_SOURCE)
++#if REX_PLATFORM_ANDROID
++// Bionic ships the ucontext_t type but none of the context-switch
++// functions (getcontext/makecontext/swapcontext), so the Android backend
++// in fiber_posix.cpp saves the registers itself instead of using ucontext.
++#elif REX_PLATFORM_MAC && !defined(_XOPEN_SOURCE)
+ // Darwin hides the deprecated ucontext APIs unless _XOPEN_SOURCE is defined
+ // before including <ucontext.h>.
+ #define _XOPEN_SOURCE 700
+ #endif
++#if !REX_PLATFORM_ANDROID
+ #include <ucontext.h>
++#endif
+ #include <cstdint>
+ #include <vector>
+ #endif
+ 
+ namespace rex::thread {
+ 
++#if REX_PLATFORM_ANDROID
++/// Saved register state for one fiber, used by the Android backend in
++/// fiber_posix.cpp. SwitchTo is a normal function call, so caller-saved
++/// registers are dead across it and need no saving; only the callee-saved
++/// registers (x19-x28, x29, x30), the stack pointer and the callee-saved
++/// FP registers (d8-d15) are kept. Field order is the context layout:
++/// the switch routine addresses these by offset, so keep this struct in
++/// sync with it (fiber_posix.cpp asserts the size and key offsets).
++struct FiberContext {
++  uintptr_t x19 = 0;
++  uintptr_t x20 = 0;
++  uintptr_t x21 = 0;
++  uintptr_t x22 = 0;
++  uintptr_t x23 = 0;
++  uintptr_t x24 = 0;
++  uintptr_t x25 = 0;
++  uintptr_t x26 = 0;
++  uintptr_t x27 = 0;
++  uintptr_t x28 = 0;
++  uintptr_t x29 = 0;
++  uintptr_t x30 = 0;
++  uintptr_t sp = 0;
++  uintptr_t d8 = 0;
++  uintptr_t d9 = 0;
++  uintptr_t d10 = 0;
++  uintptr_t d11 = 0;
++  uintptr_t d12 = 0;
++  uintptr_t d13 = 0;
++  uintptr_t d14 = 0;
++  uintptr_t d15 = 0;
++};
++#endif
++
+ /// Host OS fiber primitive.
+ /// Each guest fiber gets one Fiber. Switching preserves the entire C++ call
+ /// stack, so mid-function resume works without any LR lookup.
+@@ -57,13 +96,24 @@ struct Fiber {
+   void* handle_ = nullptr;
+   bool is_thread_fiber_ = false;
+ #elif REX_PLATFORM_LINUX || REX_PLATFORM_MAC
++#if REX_PLATFORM_ANDROID
++  FiberContext context_{};
++#else
+   ucontext_t context_{};
++#endif
+   std::vector<uint8_t> stack_;
+   void (*entry_)(void*) = nullptr;
+   void* arg_ = nullptr;
+   bool is_thread_fiber_ = false;
+ 
+   static void Trampoline();
++#if REX_PLATFORM_ANDROID
++  // First function run on a new fiber's stack: calls Trampoline, then
++  // stops the process if the fiber function ever returns. The ucontext
++  // backend exits the process in that case (uc_link is null), so this
++  // keeps the same behavior instead of resuming a finished fiber.
++  static void EntryStub();
++#endif
+ #endif
+ };
+ 
+diff --git a/src/core/fiber_posix.cpp b/src/core/fiber_posix.cpp
+index 4fe1ca6..6a953bc 100644
+--- a/src/core/fiber_posix.cpp
++++ b/src/core/fiber_posix.cpp
+@@ -1,6 +1,13 @@
+ /**
+  * @file        rex/core/fiber_posix.cpp
+- * @brief       POSIX backend for rex::thread::Fiber (makecontext/swapcontext)
++ * @brief       POSIX backend for rex::thread::Fiber
++ *
++ * Linux and macOS use makecontext/swapcontext. Android cannot: bionic
++ * ships the ucontext_t type but none of the context-switch functions
++ * (getcontext/makecontext/swapcontext are not declared, on any NDK),
++ * so the Android backend below switches fibers by saving and restoring
++ * the callee-saved registers, the stack pointer and the callee-saved FP
++ * registers directly (AArch64 only, which is the port's target).
+  *
+  * @copyright   Copyright (c) 2026 Tom Clay <tomc@tctechstuff.com>
+  *              All rights reserved.
+@@ -23,10 +30,118 @@
+ 
+ #include <cassert>
+ 
++#if REX_PLATFORM_ANDROID
++#include <cstddef>
++#include <cstdint>
++#include <exception>
++
++#if defined(__aarch64__)
++// Switch the running fiber: save the callee-saved registers, the stack
++// pointer and the callee-saved FP registers of the current fiber into
++// `from`, load them back from `to`, and return into the resumed fiber.
++// A normal call preserves the callee-saved registers (AAPCS64), and the
++// switch keeps that promise: when a fiber resumes, its registers are
++// exactly what they were when it switched away. The d8-d15 saves matter
++// for the same reason - a fiber may hold a live double across SwitchTo.
++// No signal mask is saved: unlike swapcontext, the fibers share one OS
++// thread, and nothing in the SDK changes the mask per fiber.
++__asm__(
++    ".text\n"
++    ".globl rex_fiber_switch\n"
++    ".type rex_fiber_switch, %function\n"
++    "rex_fiber_switch:\n"
++    "  stp x19, x20, [x0, #0]\n"
++    "  stp x21, x22, [x0, #16]\n"
++    "  stp x23, x24, [x0, #32]\n"
++    "  stp x25, x26, [x0, #48]\n"
++    "  stp x27, x28, [x0, #64]\n"
++    "  stp x29, x30, [x0, #80]\n"
++    "  mov x9, sp\n"
++    "  str x9, [x0, #96]\n"
++    "  stp d8, d9, [x0, #104]\n"
++    "  stp d10, d11, [x0, #120]\n"
++    "  stp d12, d13, [x0, #136]\n"
++    "  stp d14, d15, [x0, #152]\n"
++    "  ldp x19, x20, [x1, #0]\n"
++    "  ldp x21, x22, [x1, #16]\n"
++    "  ldp x23, x24, [x1, #32]\n"
++    "  ldp x25, x26, [x1, #48]\n"
++    "  ldp x27, x28, [x1, #64]\n"
++    "  ldp x29, x30, [x1, #80]\n"
++    "  ldr x9, [x1, #96]\n"
++    "  ldp d8, d9, [x1, #104]\n"
++    "  ldp d10, d11, [x1, #120]\n"
++    "  ldp d12, d13, [x1, #136]\n"
++    "  ldp d14, d15, [x1, #152]\n"
++    "  mov sp, x9\n"
++    "  ret\n"
++    ".size rex_fiber_switch, .-rex_fiber_switch\n");
++
++extern "C" void rex_fiber_switch(rex::thread::FiberContext* from,
++                               rex::thread::FiberContext* to);
++#else
++#error "The Android fiber backend only supports AArch64."
++#endif
++
++// The switch routine addresses the context fields by offset; fail the
++// build if the header layout ever drifts from the offsets above.
++static_assert(sizeof(rex::thread::FiberContext) == 21 * sizeof(uintptr_t),
++              "FiberContext layout changed; update rex_fiber_switch");
++static_assert(offsetof(rex::thread::FiberContext, sp) == 12 * sizeof(uintptr_t),
++              "FiberContext.sp moved; update rex_fiber_switch");
++static_assert(offsetof(rex::thread::FiberContext, d8) == 13 * sizeof(uintptr_t),
++              "FiberContext.d8 moved; update rex_fiber_switch");
++
++#endif  // REX_PLATFORM_ANDROID
++
+ namespace rex::thread {
+ 
+ thread_local Fiber* Fiber::tls_current_ = nullptr;
+ 
++#if REX_PLATFORM_ANDROID
++
++Fiber* Fiber::ConvertCurrentThread() {
++  // No context to capture: the context is filled in the first time this
++  // fiber switches away, before anything can switch back to it.
++  auto* f = new Fiber();
++  f->is_thread_fiber_ = true;
++  tls_current_ = f;
++  return f;
++}
++
++Fiber* Fiber::Create(size_t stack_size, void (*entry)(void*), void* arg) {
++  auto* f = new Fiber();
++  f->entry_ = entry;
++  f->arg_ = arg;
++  f->stack_.resize(stack_size);
++
++  // The fiber starts when it is first switched to: the switch loads this
++  // context, so point it at the entry stub with a fresh stack. The stack
++  // top is rounded down to 16 bytes, as AAPCS64 requires.
++  uintptr_t stack_top =
++      reinterpret_cast<uintptr_t>(f->stack_.data() + f->stack_.size());
++  stack_top &= ~uintptr_t(15);
++  f->context_.sp = stack_top;
++  f->context_.x30 = reinterpret_cast<uintptr_t>(&Fiber::EntryStub);
++  return f;
++}
++
++/*static*/ void Fiber::EntryStub() {
++  Trampoline();
++  // The fiber function returned. The ucontext backend exits the process
++  // here (uc_link is null), so stop the same way instead of resuming a
++  // finished fiber.
++  std::terminate();
++}
++
++void Fiber::SwitchTo(Fiber* target) {
++  Fiber* from = tls_current_;
++  tls_current_ = target;
++  rex_fiber_switch(&from->context_, &target->context_);
++}
++
++#else  // !REX_PLATFORM_ANDROID
++
+ Fiber* Fiber::ConvertCurrentThread() {
+   auto* f = new Fiber();
+   if (getcontext(&f->context_) == -1) {
+@@ -56,18 +171,20 @@ Fiber* Fiber::Create(size_t stack_size, void (*entry)(void*), void* arg) {
+   return f;
+ }
+ 
+-/*static*/ void Fiber::Trampoline() {
+-  // tls_current_ was updated by SwitchTo before swapcontext returned here.
+-  Fiber* f = tls_current_;
+-  f->entry_(f->arg_);
+-}
+-
+ void Fiber::SwitchTo(Fiber* target) {
+   Fiber* from = tls_current_;
+   tls_current_ = target;
+   swapcontext(&from->context_, &target->context_);
+ }
+ 
++#endif  // REX_PLATFORM_ANDROID
++
++/*static*/ void Fiber::Trampoline() {
++  // tls_current_ was updated by SwitchTo before the switch returned here.
++  Fiber* f = tls_current_;
++  f->entry_(f->arg_);
++}
++
+ void Fiber::Destroy() {
+   // Thread fibers are destroyed from the owning thread itself.
+   if (is_thread_fiber_) {

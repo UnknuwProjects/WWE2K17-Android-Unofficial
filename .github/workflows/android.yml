@@ -12,7 +12,7 @@
 # gates (LLVM 20+, Visual Studio 2022, Android SDK packages), the
 # decrypt steps (ci/default.xex.enc + ci/default.xexp.enc are in the
 # repo and secret XEX_KEY is set), the PC SDK build (ReXGlue v0.10.1 +
-# patches/sdk — all four patches verified to apply to the v0.10.1 tag
+# patches/sdk — all seven patches verified to apply to the v0.10.1 tag
 # on an LF checkout; the patches themselves are pinned to LF in
 # .gitattributes, and every clone that takes them passes
 # -c core.autocrlf=false, because a CRLF patch cannot apply to the
