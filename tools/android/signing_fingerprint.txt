@@ -1,4 +1,5 @@
 # SHA-256 of the RELEASE key that signs every shipped APK (keytool -list on the release keystore, 2026-12-06).
 # Read by build_apk.ps1 and check_apk.py: an APK from another key cannot update an installed game. The public certificate only.
-# Dev builds use a separate debug key and are checked with --no-signature; a release APK must never skip the check.
+# Every CI build (dev and release alike) is signed with this key, so the signature is verified on every build; only a local
+# build with the debug key is checked with --no-signature. A release APK must never skip the check.
 2cf5be25f05594273d6c3252662d26687858d0545777fca0bd803eabd82ed4a0

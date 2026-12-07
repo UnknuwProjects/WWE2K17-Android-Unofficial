@@ -7,14 +7,22 @@
 # (build_game_android.ps1), out\android\launcher-arm64\liblauncher.so (build_launcher.ps1 -Target android).
 # Never game files: only our code, the recompiled code and the launcher's own art (assets\launcher\wwe2k17_logo.png
 # and the app icon made from assets\launcher\wwe2k17_icon_1024.png).
-# The debug key lives outside the repo (%USERPROFILE%\.android\wwe2k17-debug.jks), made once with keytool; its password
-# is Android's usual debug-key "android" (a development key).
-# tools\android\signing_fingerprint.txt holds the key's SHA-256: an APK signed with another key cannot update an installed game,
-# and a player's only way out is to uninstall, which deletes the saves. With a fingerprint on file a missing key is never remade.
+# Signing: every build on CI uses the release key (WWE2K17_KEYSTORE, restored by the workflow from secrets), so a newer
+# build always updates the older one. A throwaway debug key made on the runner would sign every run differently and force
+# the player to uninstall first -- this script refuses to make one when $env:CI is set (see the key section below). The
+# debug key is a local-only fallback: it lives outside the repo (%USERPROFILE%\.android\wwe2k17-debug.jks), made once with
+# keytool; its password is Android's usual debug-key "android" (a development key).
+# tools\android\signing_fingerprint.txt holds the RELEASE key's SHA-256: an APK signed with another key cannot update an installed game,
+# and a player's only way out is to uninstall. A missing release key is never remade (the build fails instead); a missing local
+# debug key is made once below.
 # Version: android\VERSION (android-vMAJOR.MINOR.PATCH[.HOTFIX][-dev]); versionCode = major*100000 + minor*1000 +
 # patch*10 + hotfix (the check_apk.py formula, computed here in PowerShell). tools\android\check_apk.py
 # re-derives both values from android\VERSION after signing, so a drift between packer and checker fails the build
 # instead of shipping a wrong version.
+# Beta numbering: one VERSION bump per beta (android-v1.0.0-dev -> android-v1.0.1-dev -> ... -> android-v1.0.9-dev ->
+# android-v1.1.0-dev). The -dev suffix stays on betas: it is what keeps a beta (1.0.0-dev, code 100000) distinct from
+# the stable release of the same numbers, so the first stable release must be numbered above the last beta (a stable
+# 1.0.0 can no longer exist -- its code is spent). The app label carries the same version: "WWE 2K17 <versionName>".
 #   -Release: a release APK. Implies -NoDebuggable and refuses (exit 2) unless tools\sdk_pins.json exists and the
 #             Android SDK install (out\android\sdk-install-arm64\sdk_commit.txt, stamped by build_sdk_android.ps1)
 #             was built from the SDK commit of the PC pin (last entry) with no tracked edits, so the APK and the PC
@@ -25,8 +33,8 @@
 #             not written yet) into the APK. NOT packaged by default: the phone's own driver is the default, and a
 #             player can still import their own (launcher, driver feed). The libadrenotools hook libraries below
 #             stay for that.
-# Release key (CI release builds): WWE2K17_KEYSTORE (+ WWE2K17_KEYSTORE_PASSWORD / WWE2K17_KEY_ALIAS /
-# WWE2K17_KEY_PASSWORD) point at the release key; without them the debug key below is used, exactly as before.
+# Signing key: WWE2K17_KEYSTORE (+ WWE2K17_KEYSTORE_PASSWORD / WWE2K17_KEY_ALIAS / WWE2K17_KEY_PASSWORD) point at
+# the release key, used for every build on CI (dev and release alike); without them the local debug key below is used.
 # The release keystore itself is made by hand and never committed (see work/2K17-BUILD-CHAIN.md); this round does
 # not make one.
 #
@@ -197,8 +205,18 @@ try {
         $bmp.Dispose()
     }
 } finally { $icon.Dispose() }
+# The app label carries the version ("WWE 2K17 1.0.0-dev"): the manifest source keeps the plain "WWE 2K17" and the
+# versioned label is staged here, so the launcher icon always names the build that is installed. aapt2 link has no
+# label flag, so the staged manifest is a copy with every android:label replaced; the link step below uses it.
+$appLabel = "WWE 2K17 $versionName"
+$stagedManifest = "$obj\AndroidManifest.xml"
+$manifestText = Get-Content $manifest -Raw
+$labelCount = ([regex]::Matches($manifestText, [regex]::Escape('android:label="WWE 2K17"'))).Count
+if ($labelCount -eq 0) { "build_apk.ps1: no android:label=`"WWE 2K17`" in $manifest (the label staging cannot run)"; exit 2 }
+$manifestText.Replace('android:label="WWE 2K17"', "android:label=`"$appLabel`"") | Set-Content $stagedManifest -NoNewline
+"app label: $appLabel ($labelCount labels staged)"
 Run 'aapt2 compile' { & "$BuildTools\aapt2.exe" compile --dir "$obj\res" -o "$obj\res.zip" }
-$aaptArgs = @('link', '--manifest', $manifest, '-I', $AndroidJar, '--min-sdk-version', "$MinApi",
+$aaptArgs = @('link', '--manifest', $stagedManifest, '-I', $AndroidJar, '--min-sdk-version', "$MinApi",
               '--target-sdk-version', "$ApiLevel", '--version-code', "$versionCode", '--version-name', $versionName,
               '-A', "$obj\assets", '-R', "$obj\res.zip", '--auto-add-overlay',
               '-o', "$obj\base.apk")
@@ -231,9 +249,13 @@ if (-not (Test-Path $keystore)) {
         "build_apk.ps1: the release key $keystore is missing (WWE2K17_KEYSTORE). The release keystore was not restored."
         exit 1
     }
+    if ($env:CI) {
+        "build_apk.ps1: no keystore on CI and WWE2K17_KEYSTORE is not set: the signing-key step did not restore the release key. Refusing to sign with a throwaway debug key -- a build signed that way cannot update the previous build."
+        exit 1
+    }
     # The fingerprint file names the RELEASE key (tools\android\signing_fingerprint.txt), not this debug key:
-    # a missing debug key is made once here (its fingerprint is not pinned; dev builds are checked with
-    # --no-signature). A missing release key is never remade — see the branch above.
+    # a missing local debug key is made once here (its fingerprint is not pinned; only a local build with it is
+    # checked with --no-signature). A missing release key is never remade — see the branch above.
     [void](New-Item -ItemType Directory -Force (Split-Path $keystore))
     Run 'keytool' { & "$Jdk\bin\keytool.exe" -genkeypair -keystore $keystore -storepass android -keypass android `
         -alias wwe2k17-debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=wwe2k17 debug, O=wwe2k17" }
@@ -242,11 +264,12 @@ if (-not (Test-Path $keystore)) {
 Run 'apksigner' { & "$BuildTools\apksigner.bat" sign --ks $keystore --ks-pass pass:$keystorePass --ks-key-alias $keyAlias --key-pass pass:$keyPass `
     --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true `
     --out $apk "$obj\aligned.apk" }
-# The manifest's flags, the version, the libraries, the seed assets and the key's fingerprint, read back from the
-# APK (prints the SHA-256). A dev APK is signed with the throwaway debug key, so it skips the signature check;
-# a release APK must never skip it.
+# The manifest's flags, the version, the label, the libraries, the seed assets and the key's fingerprint, read back from
+# the APK (prints the SHA-256). The signature is verified whenever the release key signed the APK (every CI build); only a
+# local build with the debug key skips it (--no-signature below). A release APK must never skip it.
 $checkArgs = @("$ProjectRoot\tools\android\check_apk.py", $apk, '--build-tools', $BuildTools)
-if ($Release) { $checkArgs += '--release' } else { $checkArgs += '--no-signature' }
+if ($Release) { $checkArgs += '--release' }
+elseif (-not $env:WWE2K17_KEYSTORE) { $checkArgs += '--no-signature' }  # local build with the debug key only
 & py @checkArgs
 if ($LASTEXITCODE -ne 0) {
     # A failed release check must not leave a signed, release-named APK that could be shipped.

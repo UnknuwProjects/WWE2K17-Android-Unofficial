@@ -207,16 +207,18 @@ std::string EarlyTimestamp() {
 }
 
 // One line to logs/launcher.log (append, flushed at once so a crash
-// right after cannot swallow it), plus the same line to stderr for
-// logcat. Never throws, never returns a value to check.
+// right after cannot swallow it), plus the same line to logcat through
+// SDL_Log (tag SDL/APP): native stderr never reaches logcat in a
+// production build, so the file used to be the only witness. Never
+// throws, never returns a value to check.
 void EarlyLog(const char* fmt, ...) {
   char buf[1024];
   va_list args;
   va_start(args, fmt);
   std::vsnprintf(buf, sizeof(buf), fmt, args);
   va_end(args);
+  SDL_Log("launcher: %s", buf);
   const std::string line = std::string(buf) + "\n";
-  std::fprintf(stderr, "launcher: %s", line.c_str());
   try {
     std::error_code ec;
     const fs::path dir = EarlyLogDir();

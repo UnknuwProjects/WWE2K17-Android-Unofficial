@@ -100,9 +100,16 @@ public class LauncherActivity extends SDLActivity {
             android.os.Process.killProcess(android.os.Process.myPid());
             return;
         }
-        writeLastGameExit();  // before the native launcher starts (it reads the file at its start)
-        writeLastLauncherExit();
-        UserFolder.migrateIfNeeded(this);  // first-start setup of 0/WWE2K17
+        // First-start setup, before the native launcher starts. One guard for all three: any of them throwing here
+        // kills the app before SDL runs, with no launcher.log to show for it — so a failure only logs and the
+        // launcher carries on without it.
+        try {
+            writeLastGameExit();  // before the native launcher starts (it reads the file at its start)
+            writeLastLauncherExit();
+            UserFolder.migrateIfNeeded(this);  // first-start setup of 0/WWE2K17
+        } catch (Throwable t) {
+            Log.w(TAG, "launcher: first-start setup failed, carrying on without it", t);
+        }
         if (savedInstanceState != null) {
             pendingDir = savedInstanceState.getString("pendingDir");
             pendingStem = savedInstanceState.getString("pendingStem");
@@ -150,7 +157,22 @@ public class LauncherActivity extends SDLActivity {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
         super.onDestroy();
         // A fresh process for the next launcher start (SDL's state is per process). The game, if starting, has its own.
-        if (isFinishing()) android.os.Process.killProcess(android.os.Process.myPid());
+        if (isFinishing()) {
+            // Leave a clean-exit marker before the self-kill: the kill reads as REASON_SIGNALED, the same reason a
+            // signal from anything else reads as, so without this the next launch cannot tell a clean finish from
+            // a kill (see writeLastLauncherExit).
+            try {
+                File logs = new File(filesDir(), "logs");
+                if (logs.isDirectory() || logs.mkdirs()) {
+                    try (OutputStream out = new FileOutputStream(new File(logs, "clean_exit.txt"))) {
+                        out.write("clean exit\n".getBytes(StandardCharsets.UTF_8));
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "could not write the clean-exit marker", e);
+            }
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
     }
 
     private void writeLastLauncherExit() {
@@ -158,18 +180,29 @@ public class LauncherActivity extends SDLActivity {
         try {
             ActivityManager am = getSystemService(ActivityManager.class);
             List<ApplicationExitInfo> exits = am.getHistoricalProcessExitReasons(getPackageName(), 0, 8);
+            // A clean finish leaves its marker (onDestroy writes it before the self-kill below); take it now so a
+            // later exit cannot claim it. A signaled exit WITH the marker is our own clean finish; one WITHOUT it
+            // is a signal from something else.
+            File logs = new File(filesDir(), "logs");
+            File cleanExit = new File(logs, "clean_exit.txt");
+            boolean clean = cleanExit.delete();
             for (ApplicationExitInfo e : exits) {
                 if (e.getProcessName() == null || !e.getProcessName().equals(getPackageName())) continue;
                 int r = e.getReason();
+                // REASON_SIGNALED is recorded too: onDestroy kills this process on every clean finish, so a
+                // signaled exit is the normal end of a run — and without the marker above it is indistinguishable
+                // from a kill by anything else.
                 boolean bad = r == ApplicationExitInfo.REASON_CRASH || r == ApplicationExitInfo.REASON_CRASH_NATIVE
                         || r == ApplicationExitInfo.REASON_LOW_MEMORY || r == ApplicationExitInfo.REASON_ANR
-                        || r == ApplicationExitInfo.REASON_INITIALIZATION_FAILURE;
+                        || r == ApplicationExitInfo.REASON_INITIALIZATION_FAILURE
+                        || r == ApplicationExitInfo.REASON_SIGNALED;
                 if (!bad) return;
-                File logs = new File(filesDir(), "logs");
                 if (!logs.isDirectory() && !logs.mkdirs()) return;
                 String text = "time: " + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date(e.getTimestamp()))
                         + "\nreason_code: " + r + "\nstatus: " + e.getStatus() + "\ndescription: " + e.getDescription()
-                        + "\nimportance: " + e.getImportance() + "\n";
+                        + "\nimportance: " + e.getImportance()
+                        + (r == ApplicationExitInfo.REASON_SIGNALED ? "\nclean_exit: " + (clean ? "yes" : "no") : "")
+                        + "\n";
                 try (OutputStream out = new FileOutputStream(new File(logs, "last_launcher_exit.txt"))) {
                     out.write(text.getBytes(StandardCharsets.UTF_8));
                 }

@@ -3,10 +3,12 @@
 # Runs on workflow_dispatch (a dev APK) and on tags android-v* (a release
 # build + a GitHub Release). Pushing to this repo must NOT start a build:
 # there is no push trigger on branches. The first real run is a dev APK
-# (debug-signed on the runner, uploaded as an artifact); the release that
-# follows a green chain is version 1.0.0 (tag android-v1.0.0), once the
-# repo is public and the release blockers are cleared (SDK pin,
-# shader seed, android/VERSION bumped off -dev, KEYSTORE_* secrets set).
+# (signed with the release key, uploaded as an artifact); the first stable
+# release follows a green chain, numbered above the last beta (a stable
+# 1.0.0 can no longer exist -- its code is spent on beta 1.0.0-dev; see the
+# Version note in tools/android/build_apk.ps1), once the release blockers
+# are cleared (SDK pin, shader seed, android/VERSION bumped off -dev,
+# KEYSTORE_* secrets set).
 #
 # What is already real in this file: the runner image, the toolchain
 # gates (LLVM 20+, Visual Studio 2022, Android SDK packages), the
@@ -24,8 +26,8 @@
 # (tools/android/build_all.ps1: SDK -> game lib -> launcher -> APK),
 # and the APK checks (page alignment + check_apk.py).
 #
-# Release steps (tag builds only, same job):
-#   - Release key: the release keystore from secrets KEYSTORE_BASE64 +
+# Release steps (tag builds only, same job) -- except the signing key, which runs on every build:
+#   - Signing key (every build): the release keystore from secrets KEYSTORE_BASE64 +
 #     KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD, written to
 #     $RUNNER_TEMP/release.jks and handed to build_apk.ps1 through
 #     WWE2K17_KEYSTORE (+ the matching password/alias env vars). The
@@ -90,8 +92,8 @@
 #   6. tools/android/build_all.ps1: build the Android SDK -> game lib ->
 #      launcher -> APK, then check_apk.py + check_page_align.py read the
 #      finished APK back, and the APK is uploaded as an artifact.
-#   7. (on the android-v1.0.0 tag) sign with the release keystore and
-#      create the GitHub Release holding the APK.
+#   7. (on the android-vX.Y.Z tag) create the GitHub Release holding the
+#      APK (every build is already signed with the release keystore).
 name: Android
 
 on:
@@ -289,20 +291,20 @@ jobs:
           Remove-Item $decrypted -Force
           "seed staged: out\shader_seed.bin ({0:N0} bytes)" -f (Get-Item out\shader_seed.bin).Length
 
-      # Release key (tag builds only): the release keystore from secrets.
-      # Without these secrets a tag build FAILS with a clear
-      # message — a release must not be signed with a throwaway debug key
-      # (the next release could not update its APK). The keystore is
-      # decoded to $RUNNER_TEMP/release.jks and handed to build_apk.ps1
-      # through WWE2K17_KEYSTORE (+ the password/alias env vars below).
+      # Signing key (every build): the release keystore from secrets.
+      # Without these secrets the build FAILS with a clear message —
+      # a release must not be signed with a throwaway debug key, and
+      # neither must a dev build: a key made fresh on the runner signs
+      # every run differently, so the next build cannot update this one
+      # and the player has to uninstall first. The keystore is decoded
+      # to $RUNNER_TEMP/release.jks and handed to build_apk.ps1 through
+      # WWE2K17_KEYSTORE (+ the password/alias env vars below).
       # The fingerprint is VERIFIED against
       # tools/android/signing_fingerprint.txt, which already names the
       # release key (SHA-256 2cf5be25...d4a0): this file is never
-      # rewritten here — a
-      # keystore that does not match the pinned fingerprint fails the
-      # run instead of silently re-pinning it.
-      - name: Release key
-        if: startsWith(github.ref, 'refs/tags/android-v')
+      # rewritten here — a keystore that does not match the pinned
+      # fingerprint fails the run instead of silently re-pinning it.
+      - name: Signing key
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -310,7 +312,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::Secret KEYSTORE_BASE64 is not set: a release build needs the release keystore"; exit 1; fi
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::Secret KEYSTORE_BASE64 is not set: every build needs the release keystore"; exit 1; fi
           if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then echo "::error::Secrets KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD are incomplete"; exit 1; fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           {
@@ -599,8 +601,8 @@ jobs:
       # catches a checkout without the script at all. A tag build
       # (android-v*) passes -Release: the APK has no debug flag and is
       # named out\android\apk\wwe2k17-android-vX.Y.Z.apk (from
-      # android/VERSION), signed with the release key from the Release
-      # key step. The tag must match android/VERSION exactly: a release
+      # android/VERSION), signed with the release key (the Signing key
+      # step restores it for every build). The tag must match android/VERSION exactly: a release
       # tag cut before VERSION was bumped off -dev fails here, not in
       # the release step.
       - name: Build Android
@@ -620,12 +622,11 @@ jobs:
           pwsh -NoProfile -File tools\android\build_all.ps1 @buildArgs
 
       # The finished APK, read back: the manifest's flags and version, the native libraries, the seed assets,
-      # and the 16 KB page alignment — before the run is called good. check_apk.py runs with --no-signature on a
-      # dev build (signed with a throwaway debug key made on the runner), while tools\android\signing_fingerprint.txt
-      # names the RELEASE key; a tag build runs it with --release instead, which also fails a missing shader seed
-      # and compares the signature against the pinned release fingerprint. The seed assets are a warning on a dev
-      # build, not a failure: the first green run proves the chain before any PC run has produced a shader seed
-      # (check_apk.py only fails a missing seed for --release).
+      # and the 16 KB page alignment — before the run is called good. check_apk.py verifies the signature against
+      # tools\android\signing_fingerprint.txt on every build (dev builds are signed with the release key too --
+      # see the Signing key step); a tag build runs it with --release instead, which also fails a missing shader seed.
+      # The seed assets are a warning on a dev build, not a failure: the first green run proves the chain before any PC
+      # run has produced a shader seed (check_apk.py only fails a missing seed for --release).
       - name: Check APK
         shell: pwsh
         run: |
@@ -635,7 +636,7 @@ jobs:
           py tools\android\check_page_align.py $apk.FullName --expect libc++_shared.so librexruntime.so librexgpu-xenos.so libmain.so liblauncher.so libhook_impl.so libmain_hook.so
           if ($LASTEXITCODE -ne 0) { throw "check_page_align.py failed" }
           $checkArgs = @('tools\android\check_apk.py', $apk.FullName, '--build-tools', "$env:ANDROID_HOME\build-tools\$env:WWE2K17_BUILD_TOOLS_VERSION")
-          if ('${{ github.ref }}' -like 'refs/tags/android-v*') { $checkArgs += '--release' } else { $checkArgs += '--no-signature' }
+          if ('${{ github.ref }}' -like 'refs/tags/android-v*') { $checkArgs += '--release' }
           py @checkArgs
           if ($LASTEXITCODE -ne 0) { throw "check_apk.py failed" }
 

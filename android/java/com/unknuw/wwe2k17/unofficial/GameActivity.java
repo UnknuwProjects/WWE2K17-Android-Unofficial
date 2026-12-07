@@ -337,6 +337,7 @@ public class GameActivity extends SDLActivity {
                 Log.e(TAG, "reading " + args + " failed", e);
             }
             if (!args.delete()) Log.w(TAG, "could not delete " + args);
+            scanBootTrial(list);
             addDriverDirs(list);
             Log.i(TAG, "arguments from args.txt: " + list);
             return list.toArray(new String[0]);
@@ -345,7 +346,6 @@ public class GameActivity extends SDLActivity {
         if (given == null) return new String[0];
         String fd = null;
         for (String a : given) {
-            if (a.startsWith(BOOT_TRIAL_ARG)) bootTrial = a.substring(BOOT_TRIAL_ARG.length());
             if (a.contains(GAME_FD_TOKEN)) {
                 if (fd == null) fd = openGameFile(getIntent().getStringExtra(EXTRA_GAME_URI));
                 if (fd == null) continue;  // the game then says it has no game files
@@ -353,9 +353,19 @@ public class GameActivity extends SDLActivity {
             }
             list.add(a);
         }
+        scanBootTrial(list);
         addDriverDirs(list);
         Log.i(TAG, "arguments from the launcher: " + list);
         return list.toArray(new String[0]);
+    }
+
+    // The boot trial marker: whichever argument source the run came from, remember the marker path so a clean exit
+    // can remove it (the launcher writes it at PLAY; the args.txt path used to skip this scan, so a test run's
+    // marker was never removed and the next start blamed the last run).
+    private void scanBootTrial(List<String> args) {
+        for (String a : args) {
+            if (a.startsWith(BOOT_TRIAL_ARG)) bootTrial = a.substring(BOOT_TRIAL_ARG.length());
+        }
     }
 
     // Android's warnings while the game runs go to the game's log and black box, so a report shows them and the launcher

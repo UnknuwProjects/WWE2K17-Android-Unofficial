@@ -9,13 +9,16 @@ Checks (exit 1 and one FAIL line each when wrong):
   - versionCode is the one android\\VERSION gives and above 0 (no WWE 2K17 APK has shipped yet, so the floor is
     0: any valid code installs; the first shipped code becomes the floor);
   - versionName is the one android\\VERSION gives (android-vMAJOR.MINOR.PATCH[.HOTFIX][-dev] -> MAJOR.MINOR.PATCH[.HOTFIX][-dev]);
+  - the app label (application and every activity) is "WWE 2K17 <versionName>": the name on the phone always says
+    which beta is installed (build_apk.ps1 stages the versioned label from android\\VERSION at pack time);
   - the native libraries the activities load are in lib/arm64-v8a;
   - the launcher's logo is in assets (the launcher reads it);
   - the shader seed is in assets for a release APK: without it the game picture stays black on the phone. A dev APK
     only gets a warning (a dev build is how the chain is first proven, before any PC run has produced a seed);
   - the signing key's SHA-256 is tools\\android\\signing_fingerprint.txt (the RELEASE key): an APK from another key
     fails to install as an update, and the only way out for a player is to uninstall. --no-signature skips this
-    one (a dev build, signed with the throwaway debug key; a release APK must never skip it).
+    one (a local build with the debug key only — every CI build is signed with the release key; a release APK must
+    never skip it).
 
 Deliberately not checked, and why:
   - No stream-free build check: 2K17 has one game library and no stream variants.
@@ -130,6 +133,10 @@ def check_manifest(text: str, version: str) -> list:
     name = str_value(manifest.get('versionName', ''))
     if name != want_name:
         fails.append(f'versionName is {name}, android\\VERSION says {want_name}')
+    want_label = f'WWE 2K17 {want_name}'
+    label = str_value(application.get('label', ''))
+    if label != want_label:
+        fails.append(f'application label is {label!r}, want {want_label!r}')
     if int_value(application.get('hasFragileUserData', '')) in (None, 0):
         fails.append('android:hasFragileUserData is not on')
     want_bits = 0
@@ -144,6 +151,9 @@ def check_manifest(text: str, version: str) -> list:
         missing = [n for n, b in CONFIG_BITS.items() if not bits & b]
         if missing:
             fails.append(f'{activity}: configChanges lacks {"|".join(missing)}')
+        alabel = str_value(found[0].get('label', ''))
+        if alabel != want_label:
+            fails.append(f'{activity}: label is {alabel!r}, want {want_label!r}')
     return fails
 
 
@@ -235,7 +245,7 @@ def main() -> int:
         print(f'check_apk: FAIL {f}')
     if not fails:
         want_name, want_code = parse_version(version)
-        print(f'check_apk: ok ({want_name}, versionCode {want_code}, configChanges and hasFragileUserData as asked, '
+        print(f'check_apk: ok ({want_name}, versionCode {want_code}, label WWE 2K17 {want_name}, configChanges and hasFragileUserData as asked, '
               f'{len(LIBRARIES)} native libraries present, {LOGO_ASSET} packed)')
     return 1 if fails else 0
 
