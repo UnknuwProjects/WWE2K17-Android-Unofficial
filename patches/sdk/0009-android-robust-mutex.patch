@@ -1,0 +1,59 @@
+# ReXGlue SDK v0.10.1 patch: no robust mutexes on Android.
+#
+# Dev run #7 failed at step 21 (Build Android) with two errors, both
+# fixed by 0008-android-api-level.patch (the missing main_android.h).
+# But the second error - 'rex/main_android.h' file not found in
+# threading_posix.cpp:48 - is a fatal error: it aborts that
+# translation unit before the compiler ever reaches line 277. Once the
+# header exists, the next errors in the same file are the robust
+# mutexes in PosixConditionBase: PTHREAD_MUTEX_ROBUST,
+# pthread_mutexattr_setrobust and pthread_mutex_consistent. Bionic has
+# none of them - zero matches for all three names in the whole NDK
+# r27 and r28 sysroot include trees, and there is no feature macro
+# that provides them. So this is not a version problem: the robust
+# mutex code cannot build on Android, on any NDK.
+#
+# The fix is three guard changes in src/core/threading_posix.cpp,
+# all in PosixConditionBase: #if REX_PLATFORM_LINUX becomes
+# #if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID. Each site already
+# has an #else branch with the plain-std::mutex behavior (the same
+# code macOS uses), so Android simply takes that path: waits still
+# work, only the recovery from a dead owner thread is lost, and no
+# guest thread ever owns a condition mutex when it terminates. The
+# constructor block has no #else - on Android the robust upgrade is
+# just skipped and the mutex stays plain. Linux and macOS are
+# untouched.
+diff --git a/src/core/threading_posix.cpp b/src/core/threading_posix.cpp
+--- a/src/core/threading_posix.cpp
++++ b/src/core/threading_posix.cpp
+@@ -270,7 +270,10 @@ class PosixConditionBase {
+ class PosixConditionBase {
+  public:
+   PosixConditionBase() {
+-#if REX_PLATFORM_LINUX
++#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
++    // Bionic has no robust mutexes (no PTHREAD_MUTEX_ROBUST,
++    // pthread_mutexattr_setrobust or pthread_mutex_consistent on any
++    // NDK), so Android keeps the plain mutex like macOS does.
+     // Use robust mutexes so waits can recover if owner thread terminates.
+     pthread_mutexattr_t attr;
+     if (pthread_mutexattr_init(&attr) == 0) {
+@@ -290,7 +293,7 @@ class PosixConditionBase {
+   WaitResult Wait(std::chrono::milliseconds timeout) {
+     bool executed;
+     auto predicate = [this] { return this->signaled(); };
+-#if REX_PLATFORM_LINUX
++#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
+     auto native_mutex = static_cast<pthread_mutex_t*>(mutex_.native_handle());
+     int lock_result = pthread_mutex_lock(native_mutex);
+     if (lock_result == EOWNERDEAD) {
+@@ -344,7 +347,7 @@ class PosixConditionBase {
+       std::vector<std::unique_lock<std::mutex>> locks;
+       locks.reserve(handles.size());
+ 
+       for (size_t i = 0; i < handles.size(); ++i) {
+-#if REX_PLATFORM_LINUX
++#if REX_PLATFORM_LINUX && !REX_PLATFORM_ANDROID
+         auto native_mutex = static_cast<pthread_mutex_t*>(handles[i]->mutex_.native_handle());
+         int result = pthread_mutex_trylock(native_mutex);
+         if (result == 0 || result == EOWNERDEAD) {

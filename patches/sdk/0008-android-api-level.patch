@@ -1,0 +1,111 @@
+# ReXGlue SDK v0.10.1 patch: supply the missing Android API level helper.
+#
+# Dev run #7 failed at step 21 (Build Android) in the Android SDK build
+# with two errors, both from the raw job log ("View raw logs"):
+#   thirdparty/rexglue-sdk-src/src/core/memory_posix.cpp:94:12: error: no
+#   member named 'GetAndroidApiLevel' in namespace 'rex'
+#   thirdparty/rexglue-sdk-src/src/core/threading_posix.cpp:48:10: fatal
+#   error: 'rex/main_android.h' file not found
+# No other error: line exists in the whole raw log, and there is no
+# fiber_posix/ucontext match at all - the run #6 failure is gone. The
+# three "-- Performing Test ... - Failed" CMake lines are configure-test
+# negatives that also appear in successful steps, not a cause. The ninja
+# count at failure is unknown: the Android ninja output goes to
+# logs\android\sdk_ci7-sdk.log (the ***-logs-7.zip artifact), not the raw
+# job log, so there are no [NNN/791] lines to quote.
+#
+# Both errors have the same root cause. The SDK's Android code calls
+# rex::GetAndroidApiLevel() in two places - memory_posix.cpp:94 and
+# threading_posix.cpp:74 - to gate APIs that need API 26 and up
+# (ASharedMemory_create, pthread_getname_np), and threading_posix.cpp
+# includes <rex/main_android.h> for it. But neither the function nor the
+# header exists in v0.10.1: the name appears nowhere else in the tree,
+# and the only other trace is a commented-out include in
+# memory_posix.cpp:57 ("TODO(tomc): Android or maybe na. idk //
+# #include "xenia/base/main_android.h\""). Upstream carried the same gap
+# forward: current upstream main still includes <rex/main_android.h>
+# from threading_posix.cpp with no such header in the tree, so there is
+# no upstream fix to mirror - the file was dropped when the code moved
+# from Xenia's xe::GetAndroidApiLevel() to the rex namespace and never
+# re-added.
+#
+# This patch supplies the missing piece in the smallest way that fits
+# the SDK as it stands:
+#   - a new header, include/rex/main_android.h, declaring and inline
+#     defining rex::GetAndroidApiLevel() on top of the NDK's
+#     android_get_device_api_level() (<android/api-level.h>). The NDK
+#     provides that call at every API level: below 29 it is a static
+#     inline that reads ro.build.version.sdk, at 29 and up it is a libc
+#     symbol, so it works at our minSdk 28 with no extra link
+#     dependency. A -1 result (property unreadable) only skips the
+#     optional API 26+ setup, which is the safe direction.
+#   - memory_posix.cpp now includes the header in its Android block,
+#     replacing the commented-out Xenia include and the TODO.
+# threading_posix.cpp needs no change: it already includes the header.
+# The header is only included under REX_PLATFORM_ANDROID, and it is
+# empty on every other platform, so the PC build is untouched. Headers
+# install via install(DIRECTORY include/rex ...), so the new file is
+# picked up with no CMake change, and no new .cpp means no source-list
+# change either.
+#
+# Alternatives considered:
+#   - Defining GetAndroidApiLevel in a new .cpp: needs a CMake source
+#     list change for one line of code. Rejected; the header-inline
+#     definition is ODR-safe and both call sites already include a
+#     header for it.
+#   - Returning __ANDROID_API__ (the build-time minimum) instead of
+#     the runtime level: the wrong value - the code gates on what the
+#     device actually runs, and the NDK already answers that directly.
+#     Rejected.
+#   - Reading ro.build.version.sdk by hand: that is exactly what the
+#     NDK's pre-29 inline does. Rejected; no reason to duplicate it.
+diff --git a/include/rex/main_android.h b/include/rex/main_android.h
+new file mode 100644
+index 0000000..c23e331
+--- /dev/null
++++ b/include/rex/main_android.h
+@@ -0,0 +1,30 @@
++/**
++ * @file        rex/main_android.h
++ * @brief       Android helpers: the API level of the device we run on.
++ *
++ * @copyright   Copyright (c) 2026 Tom Clay <tomc@tctechstuff.com>
++ *              All rights reserved.
++ *
++ * @license     BSD 3-Clause License
++ *              See LICENSE file in the project root for full license text.
++ */
++
++#pragma once
++
++#include <rex/platform.h>
++
++#if REX_PLATFORM_ANDROID
++
++#include <android/api-level.h>
++
++namespace rex {
++
++// Returns the API level of the device this process is running on (the
++// Java Build.VERSION.SDK_INT value), or -1 if it cannot be determined.
++// Both call sites only use it to gate APIs that need API 26 and up, so
++// a -1 result safely skips the optional setup instead of crashing.
++inline int GetAndroidApiLevel() { return android_get_device_api_level(); }
++
++}  // namespace rex
++
++#endif  // REX_PLATFORM_ANDROID
+diff --git a/src/core/memory_posix.cpp b/src/core/memory_posix.cpp
+index b52bf39..2cdcd55 100644
+--- a/src/core/memory_posix.cpp
++++ b/src/core/memory_posix.cpp
+@@ -53,8 +53,7 @@
+ 
+ #include <linux/ashmem.h>
+ 
+-// TODO(tomc): Android or maybe na. idk
+-// #include "xenia/base/main_android.h"
++#include <rex/main_android.h>
+ #endif
+ 
+ namespace rex {
