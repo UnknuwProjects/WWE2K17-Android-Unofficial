@@ -38,22 +38,55 @@ function Repair-GitSymlinks([string]$Repo) {
 }
 
 if (-not (Test-Path "$Src\.git")) {
-    Invoke-Checked git -c core.autocrlf=false clone --branch $Tag --depth 1 --recurse-submodules --shallow-submodules `
-        https://github.com/rexglue/rexglue-sdk.git $Src
+    # A submodule fetch can fail transiently (seen once for thirdparty/simde
+    # through a proxy): retry the clone once instead of failing the run on
+    # a flaky fetch. A partial tree is removed first, so the retry starts clean.
+    $cloned = $false
+    foreach ($attempt in 1..2) {
+        if (Test-Path $Src) { Remove-Item -Recurse -Force $Src }
+        git -c core.autocrlf=false clone --branch $Tag --depth 1 --recurse-submodules --shallow-submodules `
+            https://github.com/rexglue/rexglue-sdk.git $Src
+        if ($LASTEXITCODE -eq 0) { $cloned = $true; break }
+        Write-Warning "SDK source clone failed (attempt $attempt of 2)"
+    }
+    if (-not $cloned) { throw "SDK source clone failed" }
 }
 # Apply each patch not applied yet (a patch added later is applied to an existing checkout too), then a local
 # commit records them.
 $applied = $false
+$appliedNames = @()
 foreach ($patch in (Get-ChildItem "$Root\patches\sdk\*.patch" | Sort-Object Name)) {
     cmd /c "git -C `"$Src`" apply --check -R --whitespace=nowarn `"$($patch.FullName)`" >nul 2>nul"
     if ($LASTEXITCODE -eq 0) { continue }  # already in the tree
     cmd /c "git -C `"$Src`" apply --check --whitespace=nowarn `"$($patch.FullName)`" >nul 2>nul"
-    if ($LASTEXITCODE -eq 0) { Invoke-Checked git -C $Src apply --whitespace=nowarn $patch.FullName; $applied = $true }
+    if ($LASTEXITCODE -eq 0) { Invoke-Checked git -C $Src apply --whitespace=nowarn $patch.FullName; $applied = $true; $appliedNames += $patch.Name }
     else { throw "patch does not apply to the v0.10.1 SDK source: $($patch.Name) (a build without it is not trusted: patch 0004's SetVulkanLoaderOverride is what the game links against)" }
 }
 if ($applied) {
     Invoke-Checked git -C $Src add -A
     Invoke-Checked git -C $Src -c user.name="WWE 2K17 PC" -c user.email="wwe2k17@local" commit -q -m "WWE 2K17 PC: SDK patches"
+}
+# Positive proof the patches landed, in the log: the two files below only
+# exist when 0001 applied, and the commit above records all four. Dev run
+# #3 showed a silent patch loop hides whether they applied.
+if (-not (Test-Path "$Src\src\graphics\null\graphics_system.cpp")) { throw "patch 0001-null-gpu.patch did not land: src\graphics\null\graphics_system.cpp is missing" }
+if (-not (Test-Path "$Src\include\rex\graphics\null\graphics_system.h")) { throw "patch 0001-null-gpu.patch did not land: include\rex\graphics\null\graphics_system.h is missing" }
+if ($appliedNames) { "SDK patches applied this run: $($appliedNames -join ', ')" } else { "SDK patches already in the tree" }
+"SDK source: $(git -C $Src rev-parse --short HEAD)"
+# The build reads these files: a tree that lost one (a bad cache restore,
+# a partial clone) must fail here, naming the file, instead of hundreds of
+# targets in with a confusing compiler error. Dev run #3 failed at [576/838]
+# on a compile error in patched code (0004 called Adopt, which v0.10.1
+# lacks), not on a missing file — so this check cannot catch that case,
+# but it does catch every tree that starts broken.
+$requiredFiles = @(
+    "src\ui\vulkan\vulkan_instance.cpp",
+    "thirdparty\vulkan-headers\include\vulkan\vulkan_core.h",
+    "thirdparty\vulkan-headers\CMakeLists.txt",
+    "thirdparty\sdl3\CMakeLists.txt"
+)
+foreach ($file in $requiredFiles) {
+    if (-not (Test-Path (Join-Path $Src $file))) { throw "SDK source is incomplete: missing $file (clear the PC SDK cache and re-run)" }
 }
 Repair-GitSymlinks $Src
 

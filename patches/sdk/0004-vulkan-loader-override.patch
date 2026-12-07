@@ -5,10 +5,31 @@
 # Without this patch, android/wwe2k17_android_driver.h's Install() has no definition to link against.
 #
 # Only the loader-override hunks (Session 72), nothing else (no format emulation, no SGSR). The hunks'
-# context was written against ReXGlue v0.10.0; this port's SDK is v0.10.1, so the first SDK
-# build must prove it applies. tools/build-sdk.ps1 only WARNS when a patch does not apply — check its output for
-# "does not apply: 0004-vulkan-loader-override.patch" and do not trust a build that skipped it: the game link
-# would then fail on the undefined SetVulkanLoaderOverride symbol.
+# context was written against ReXGlue v0.10.0; this port's SDK is v0.10.1. The patch applies textually
+# to v0.10.1 (it did in dev run #3), but the code it added did not compile there: v0.10.1's
+# platform::DynamicLibrary has no Adopt, so dev run #3 failed at [576/838] with "no member named
+# 'Adopt' in 'rex::platform::DynamicLibrary'". This revision adds Adopt(void*) to DynamicLibrary
+# (header only — the body just closes any handle already held, then stores the new one, the way Load
+# does; the adopted handle is closed by Close and the destructor, so the caller must not close it
+# afterwards). tools/build-sdk.ps1 fails hard when a patch does not apply — a build without this patch
+# would only die later at the game link, on the undefined SetVulkanLoaderOverride symbol.
+diff --git a/include/rex/platform/dynlib.h b/include/rex/platform/dynlib.h
+--- a/include/rex/platform/dynlib.h
++++ b/include/rex/platform/dynlib.h
+@@ -33,3 +33,13 @@ class DynamicLibrary {
+   bool Load(const std::filesystem::path& path, SymbolResolution mode = SymbolResolution::kLazy);
+   void Close();
++  // wwe2k17 patch (Android drivers): take ownership of an already-open library
++  // handle (one the app opened itself, such as a custom Vulkan driver). Any
++  // handle this object already holds is closed first, the way Load does; the
++  // adopted handle is then closed by Close (and the destructor), so the caller
++  // must not close it afterwards.
++  void Adopt(void* handle) {
++    Close();
++    handle_ = handle;
++  }
++
+   explicit operator bool() const { return handle_ != nullptr; }
 diff --git a/include/rex/ui/vulkan/instance.h b/include/rex/ui/vulkan/instance.h
 --- a/include/rex/ui/vulkan/instance.h
 +++ b/include/rex/ui/vulkan/instance.h

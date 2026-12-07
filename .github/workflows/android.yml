@@ -52,11 +52,12 @@
 #
 # What is NOT ready yet, and will fail with a clear message:
 #   - No run of this workflow has gone green yet. Codegen PC went
-#     green in dev run #2, but the chain is unproven past the Android
-#     SDK source prepare step (run #2 failed there: the SDK patches
-#     did not apply to a CRLF checkout — the line-ending fix above
-#     is in this file, and run #3 is its proof). The first green run
-#     is the proof of the whole chain, not a formality.
+#     green in dev run #2, and the SDK patches applied in dev run #3,
+#     but the PC SDK build then failed at [576/838]: patch 0004 was
+#     written against v0.10.0 and calls DynamicLibrary::Adopt, which
+#     v0.10.1 does not have — round 72 adds Adopt to the patch, and
+#     the re-trigger is its proof. The first green run is the proof of
+#     the whole chain, not a formality.
 #   - The shader seed for a release APK: tools/make_shader_seed.ps1 packs
 #     it from a PC run's cache, and CI never runs the game, so a tag
 #     build needs the encrypted seed (ci/shader_seed.bin.enc, secret
@@ -574,6 +575,8 @@ jobs:
           }
           if ((git -C $sdk branch --show-current).Trim() -ne 'android') { throw "SDK source is not on branch android: $sdk" }
           if (-not (Test-Path "$sdk\thirdparty\sdl3\CMakeLists.txt")) { throw "SDL3 submodule is missing under $sdk\thirdparty\sdl3 (the clone needs --recurse-submodules)" }
+          if (-not (Test-Path "$sdk\thirdparty\vulkan-headers\include\vulkan\vulkan_core.h")) { throw "vulkan-headers submodule is missing under $sdk\thirdparty (the clone needs --recurse-submodules)" }
+          if (-not (Test-Path "$sdk\src\graphics\null\graphics_system.cpp")) { throw "patch 0001-null-gpu.patch did not land: src\graphics\null\graphics_system.cpp is missing" }
           "SDK source: $(git -C $sdk rev-parse --short HEAD) on branch android"
 
       # libadrenotools (BSD-2-Clause) loads a bundled custom Vulkan driver
