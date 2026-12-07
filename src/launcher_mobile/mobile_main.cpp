@@ -610,7 +610,7 @@ class App {
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - w) / 2.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 10));
     ImGui::BeginChild(id, ImVec2(w, 0),
-                      ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                      ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
   }
   void CardEnd() {
     ImGui::EndChild();
@@ -867,9 +867,17 @@ class App {
         Save();
       }
     }
-    if (ImGui::SliderDouble(T("Shadow distance", "Jarak bayangan"), &settings_.shadow_distance,
-                            0.5, 4.0, "%.1f"))
-      Save();
+    {
+      // Dear ImGui has no double slider helper; the typed generic is
+      // SliderScalar with ImGuiDataType_Double, which keeps the
+      // setting a double end to end (--bd_shadow_distance).
+      const double shadow_min = 0.5;
+      const double shadow_max = 4.0;
+      if (ImGui::SliderScalar(T("Shadow distance", "Jarak bayangan"),
+                              ImGuiDataType_Double, &settings_.shadow_distance,
+                              &shadow_min, &shadow_max, "%.1f"))
+        Save();
+    }
     {
       const char* items[] = {T("Low", "Rendah"), T("Medium", "Sedang"), T("High", "Tinggi")};
       int current = settings_.post_quality;
