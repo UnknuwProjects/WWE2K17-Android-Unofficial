@@ -1356,7 +1356,16 @@ class App {
   bool feed_fetching_ = false;
 };
 
+#ifdef __ANDROID__
+// Android loads the launcher as a shared library, and SDL's activity
+// looks the entry point up by name (dlsym("SDL_main")) — a plain main()
+// is never called there, so without this the app closes the moment it
+// opens and no launcher code runs at all. The game library has the same
+// shape (patches/sdk/0012). Desktop keeps the plain main() below.
+extern "C" __attribute__((visibility("default"))) int SDL_main(int argc, char* argv[]) {
+#else
 int main(int argc, char** argv) {
+#endif
   // SDL 3.5.0 polls the game controller on Android even when the app
   // never touches one; the poll can stall the first frames on some
   // phones, so the launcher turns it off. TODO: drop this once the
