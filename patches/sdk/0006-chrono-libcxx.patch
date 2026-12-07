@@ -1,0 +1,39 @@
+# ReXGlue SDK v0.10.1 patch: clock_time_conversion and clock_cast for the
+# Android NDK libc++.
+#
+# Dev run #5 failed at step 21 (Build Android) in the Android SDK build
+# (logs\android\sdk_ci5-sdk.log): the PCH for rexaudio, rexinput and
+# rexruntime died in include/rex/chrono/chrono.h with "explicit
+# specialization of undeclared template struct 'clock_time_conversion'"
+# at :131 and :154. The two specializations convert between
+# WinSystemClock and XSystemClock; two more in chrono_steady_cast.h
+# convert between WinSystemClock and steady_clock. All four need the
+# primary template std::chrono::clock_time_conversion to exist first.
+#
+# The primary template is only declared in this header under
+# #ifdef __APPLE__, because Apple libc++ does not expose
+# clock_time_conversion or clock_cast. The Android NDK ships the same
+# libc++, and it does not expose them either: neither name occurs
+# anywhere in the NDK r27 (LLVM 18) or r28 (LLVM 19) headers, and NDK
+# r29 (LLVM 20, the CI toolchain) fails the same way. MSVC STL and
+# libstdc++ do declare them, which is why the PC build is green.
+#
+# So this patch extends the existing Apple fallback to Android: same
+# empty primary template, same clock_cast. Nothing changes on any other
+# platform, and the fallback is what the later specializations (here and
+# in chrono_steady_cast.h) specialize against.
+diff --git a/include/rex/chrono/chrono.h b/include/rex/chrono/chrono.h
+--- a/include/rex/chrono/chrono.h
++++ b/include/rex/chrono/chrono.h
+@@ -117,6 +117,9 @@
+ namespace std::chrono {
+ 
+-#ifdef __APPLE__
+-// Apple libc++ does not expose clock_time_conversion or clock_cast.
++#if defined(__APPLE__) || defined(__ANDROID__)
++// Neither Apple libc++ nor the Android NDK libc++ exposes
++// clock_time_conversion or clock_cast, so declare the primary template
++// and clock_cast here; MSVC STL and libstdc++ declare them, so this
++// block stays out of their way.
+ template <class, class>
+ struct clock_time_conversion {};
