@@ -1,0 +1,188 @@
+# ReXGlue SDK v0.10.1 patch: build the UI layer for Android.
+#
+# Dev run #4 failed at step 21 (Build Android) in the Android SDK configure
+# (logs\android\sdk_ci4-sdk.log): CMake died on find_package(PkgConfig
+# REQUIRED) in src/ui/CMakeLists.txt - no pkg-config executable on the
+# Windows runner. Installing one would not help: the next two lines require
+# the x11-xcb and wayland-client packages, and neither exists in the NDK
+# sysroot. The block is Linux-desktop-only, but CMake sets UNIX for Android
+# too, so the Android configure walked straight into it.
+#
+# The same confusion runs through the rest of the UI layer: upstream's C++
+# already splits Android from GNU/Linux (REX_PLATFORM_ANDROID in platform.h,
+# the Android surface type in surface.h, the vkCreateAndroidSurfaceKHR path in
+# vulkan_presenter.cpp), but the CMake side lumps them together - and the
+# Android surface class the presenter includes never shipped in v0.10.1.
+# Fixing the configure alone would just move the failure to the build:
+# surface_gnulinux.cpp includes <xcb/xcb.h> (not in the NDK sysroot) and
+# window_sdl.cpp includes <X11/Xlib-xcb.h>, and neither file can produce an
+# Android surface. So this patch:
+#   - skips the pkg-config / X11 / Wayland block when ANDROID is set;
+#   - builds surface_android.cpp instead of surface_gnulinux.cpp on Android;
+#   - adds the missing AndroidNativeWindowSurface (surface_android.h/.cpp),
+#     backed by the ANativeWindow SDL3 hands out, sized through SDL the way
+#     the Wayland surface is;
+#   - teaches WindowSDL to create that surface from
+#     SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER.
+# On a PC build nothing changes: ANDROID is unset there, so the GNU/Linux
+# and Windows paths keep the exact code they had.
+diff --git a/src/ui/CMakeLists.txt b/src/ui/CMakeLists.txt
+--- a/src/ui/CMakeLists.txt
++++ b/src/ui/CMakeLists.txt
+@@ -66,14 +66,21 @@
+ # Platform-specific sources (windowing itself is SDL3, platform-independent)
+-if(WIN32)
++if(ANDROID)
++    # Android is UNIX too, so without this it falls through to the GNU/Linux
++    # sources below - but a phone has no X11 or Wayland: the surface comes
++    # from SDL's ANativeWindow instead (surface_android.cpp).
++    set(REXUI_PLATFORM_SOURCES
++        surface_android.cpp
++    )
++elseif(WIN32)
+     set(REXUI_PLATFORM_SOURCES
+         surface_win.cpp
+     )
+ elseif(APPLE)
+     set(REXUI_PLATFORM_SOURCES
+         surface_mac.cpp
+     )
+ else()
+     set(REXUI_PLATFORM_SOURCES
+         surface_gnulinux.cpp
+     )
+ endif()
+@@ -148,3 +148,7 @@
+ # Platform-specific dependencies
+-if(UNIX AND NOT APPLE)
++# Android is UNIX too, but it has no X11 or Wayland: this block is for a Linux
++# desktop only. On Android the surface comes from SDL's ANativeWindow, so
++# pkg-config, x11-xcb and wayland-client are unneeded - and none of them
++# exists in the NDK sysroot, so requiring them fails the Android configure.
++if(UNIX AND NOT APPLE AND NOT ANDROID)
+     find_package(PkgConfig REQUIRED)
+diff --git a/include/rex/ui/surface_android.h b/include/rex/ui/surface_android.h
+new file mode 100644
+--- /dev/null
++++ b/include/rex/ui/surface_android.h
+@@ -0,0 +1,43 @@
++#pragma once
++/**
++ ******************************************************************************
++ * Xenia : Xbox 360 Emulator Research Project                                 *
++ ******************************************************************************
++ * Copyright 2021 Ben Vanik. All rights reserved.                             *
++ * Released under the BSD license - see LICENSE in the root for more details. *
++ ******************************************************************************
++ *
++ * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
++ */
++
++#include <cstdint>
++
++#include <rex/ui/surface.h>
++
++struct ANativeWindow;
++struct SDL_Window;
++
++namespace rex {
++namespace ui {
++
++// Surface backed by the ANativeWindow SDL3 hands out for its window
++// (SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER). The native window itself is only
++// passed to vkCreateAndroidSurfaceKHR by the Vulkan presenter; the size comes
++// from SDL, the way the Wayland surface does it.
++class AndroidNativeWindowSurface final : public Surface {
++ public:
++  explicit AndroidNativeWindowSurface(ANativeWindow* window, SDL_Window* sdl_window)
++      : window_(window), sdl_window_(sdl_window) {}
++  TypeIndex GetType() const override { return kTypeIndex_AndroidNativeWindow; }
++  ANativeWindow* window() const { return window_; }
++
++ protected:
++  bool GetSizeImpl(uint32_t& width_out, uint32_t& height_out) const override;
++
++ private:
++  ANativeWindow* window_;
++  SDL_Window* sdl_window_;
++};
++
++}  // namespace ui
++}  // namespace rex
+diff --git a/src/ui/surface_android.cpp b/src/ui/surface_android.cpp
+new file mode 100644
+--- /dev/null
++++ b/src/ui/surface_android.cpp
+@@ -0,0 +1,30 @@
++/**
++ ******************************************************************************
++ * Xenia : Xbox 360 Emulator Research Project                                 *
++ ******************************************************************************
++ * Copyright 2021 Ben Vanik. All rights reserved.                             *
++ * Released under the BSD license - see LICENSE in the root for more details. *
++ ******************************************************************************
++ *
++ * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
++ */
++
++#include <SDL3/SDL.h>
++
++#include <rex/ui/surface_android.h>
++
++namespace rex {
++namespace ui {
++
++bool AndroidNativeWindowSurface::GetSizeImpl(uint32_t& width_out, uint32_t& height_out) const {
++  int w = 0, h = 0;
++  if (!SDL_GetWindowSizeInPixels(sdl_window_, &w, &h) || w <= 0 || h <= 0) {
++    return false;
++  }
++  width_out = uint32_t(w);
++  height_out = uint32_t(h);
++  return true;
++}
++
++}  // namespace ui
++}  // namespace rex
+diff --git a/src/ui/window_sdl.cpp b/src/ui/window_sdl.cpp
+--- a/src/ui/window_sdl.cpp
++++ b/src/ui/window_sdl.cpp
+@@ -30,11 +30,14 @@
+ #if REX_PLATFORM_WIN32
+ #include <rex/ui/surface_win.h>
+ #elif REX_PLATFORM_MAC
+ #include <CoreFoundation/CoreFoundation.h>
+ #include <SDL3/SDL_metal.h>
+ 
+ #include <rex/ui/surface_mac.h>
++#elif REX_PLATFORM_ANDROID
++// Android has no X11: the surface comes from SDL's ANativeWindow.
++#include <rex/ui/surface_android.h>
+ #else
+ #include <X11/Xlib-xcb.h>
+ #include <rex/ui/surface_gnulinux.h>
+ #endif
+@@ -439,14 +439,23 @@
+ #elif REX_PLATFORM_MAC
+   if (allowed_types & Surface::kTypeFlag_CAMetalLayer) {
+     SDL_MetalView metal_view = SDL_Metal_CreateView(sdl_window_);
+     if (metal_view) {
+       void* layer = SDL_Metal_GetLayer(metal_view);
+       if (layer) {
+         return std::make_unique<CAMetalLayerSurface>(sdl_window_, metal_view, layer);
+       }
+       SDL_Metal_DestroyView(metal_view);
+     }
+   }
++#elif REX_PLATFORM_ANDROID
++  SDL_PropertiesID props = SDL_GetWindowProperties(sdl_window_);
++  if (allowed_types & Surface::kTypeFlag_AndroidNativeWindow) {
++    auto* native_window = static_cast<ANativeWindow*>(
++        SDL_GetPointerProperty(props, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr));
++    if (native_window) {
++      return std::make_unique<AndroidNativeWindowSurface>(native_window, sdl_window_);
++    }
++  }
+ #else
+   SDL_PropertiesID props = SDL_GetWindowProperties(sdl_window_);
+   if (allowed_types & Surface::kTypeFlag_WaylandSurface) {
