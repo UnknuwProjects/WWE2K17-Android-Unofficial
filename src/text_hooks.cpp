@@ -1,6 +1,6 @@
 // wwe2k17 - "Xbox 360" in the game's texts becomes "PC" (WWE 2K15 PC's text_hook.cpp).
 //
-// The game's texts are UTF-8 in zlib blocks the game inflates itself. sub_82B5D9B8 is the title's zlib inflate (Title
+// The game's texts are UTF-8 in zlib blocks the game inflates itself. sub_82B88508 is the title's zlib inflate (Title
 // Update 1.04 address; it references "incorrect header check" at 0x82076718 and has zlib 1.2's inflate() shape: strm
 // checks, state at +28, mode TYPE = 11; 2K15 TU4: sub_82B529A0). sub_82BEB2B0, the other user of that string, is an
 // older zlib 1.1 inflate of a library and is left alone. After each call the bytes it wrote (z_stream next_out at +12,
@@ -29,7 +29,7 @@ inline uint32_t LoadGuestU32(const uint8_t* base, uint32_t addr) {
   return __builtin_bswap32(v);
 }
 }  // namespace
-REX_EXTERN(__imp__sub_82B5D9B8);
+REX_EXTERN(__imp__sub_82B88508);
 
 namespace {
 
@@ -92,10 +92,10 @@ int Rewrite(char* p, char* end) {
 
 }  // namespace
 
-extern "C" REX_FUNC(sub_82B5D9B8) {
+extern "C" REX_FUNC(sub_82B88508) {
   const uint32_t strm = ctx.r3.u32;
   const uint32_t out_before = strm ? LoadGuestU32(base, strm + 12) : 0;  // z_stream.next_out
-  __imp__sub_82B5D9B8(ctx, base);
+  __imp__sub_82B88508(ctx, base);
   if (!strm || !REXCVAR_GET(wwe2k17_pc_texts)) return;
   const uint32_t out_after = LoadGuestU32(base, strm + 12);
   if (out_after <= out_before || out_after - out_before < kKey.size()) return;

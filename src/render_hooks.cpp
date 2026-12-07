@@ -2,12 +2,12 @@
 // framerate_hook.cpp).
 //
 // The XDK Direct3D library has the same layout in 2K15 TU4, 2K16 TU3 and 2K17 TU 1.04, shifted by a constant:
-// D3DDevice_Swap (the only VdSwap caller) is sub_82BADF20 in 2K15 TU4 and sub_82BB2488 here, so 2K17 =
+// D3DDevice_Swap (the only VdSwap caller) is sub_82BADF20 in 2K15 TU4 and sub_82BDCBA0 here, so 2K17 =
 // 2K15 + 0x4568. The predicted functions are function starts in the 2K17 code and call each other as in 2K15:
-//   sub_82BB0C18  ring poll (2K15 sub_82BAC6B0): r3 == 1 while the GPU read pointer has not passed the target;
+//   sub_82BDB330  ring poll (2K15 sub_82BAC6B0): r3 == 1 while the GPU read pointer has not passed the target;
 //                 on the console it burns cycles with db16cyc, which are no-ops here.
 //   sub_82BB46E8, sub_82BB40E0  ring / fence waits that call the poll in a loop.
-//   sub_82BB2488  D3DDevice_Swap: once per guest present.
+//   sub_82BDCBA0  D3DDevice_Swap: once per guest present.
 //
 // Without the yield the render thread spins a whole core while it waits for the host command processor
 // (2K15: ~92 % of a core, the whole game 200 % -> 115 % with it, same pacing). With it, after a 150 us spin
@@ -60,9 +60,9 @@ REXCVAR_DEFINE_INT32(wwe2k17_perf_y, -1, "WWE2K17",
                      "The performance overlay's bar, its top edge in display pixels; -1 = the top-left default. "
                      "Written by the overlay when a drag ends (launcher_settings.txt).");
 
-REX_EXTERN(__imp__sub_82BB0C18);
+REX_EXTERN(__imp__sub_82BDB330);
 #if !defined(SVR_NATIVE_RENDERER)
-REX_EXTERN(__imp__sub_82BB2488);
+REX_EXTERN(__imp__sub_82BDCBA0);
 #endif
 
 namespace {
@@ -132,8 +132,8 @@ struct PaceStats {
 }  // namespace
 
 // Ring poll.
-extern "C" REX_FUNC(sub_82BB0C18) {
-  __imp__sub_82BB0C18(ctx, base);
+extern "C" REX_FUNC(sub_82BDB330) {
+  __imp__sub_82BDB330(ctx, base);
   const bool waiting = ctx.r3.u32 == 1;
   if (waiting && !t_in_wait) {
     t_in_wait = true;
@@ -211,8 +211,8 @@ void Wwe2k17PacingOnPresent() {
 
 #if !defined(SVR_NATIVE_RENDERER)
 // D3DDevice_Swap.
-extern "C" REX_FUNC(sub_82BB2488) {
+extern "C" REX_FUNC(sub_82BDCBA0) {
   Wwe2k17PacingOnPresent();
-  __imp__sub_82BB2488(ctx, base);
+  __imp__sub_82BDCBA0(ctx, base);
 }
 #endif

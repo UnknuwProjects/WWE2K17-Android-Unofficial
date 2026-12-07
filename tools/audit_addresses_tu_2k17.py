@@ -10,9 +10,10 @@ the shift is derived from each image's own PE section table (TU .text
 every entry is classified against .pdata (START / INTERIOR / gap),
 every body is checked for containment (first blr vs the entry end --
 a body that runs past its entry is SPANNING and unproven until the
-first codegen run seals it), every name is checked (sub_<disc PE>,
-verified against the disc image; the three wwe2k17tu_tail_* entries
-are the documented exception, proven by their own `b` callers), and
+first codegen run seals it), every name is checked (sub_<TU flat>,
+the entry's own key; the comment's disc PE claim is verified against
+the disc image; the three wwe2k17tu_tail_* entries are the documented
+exception, proven by their own `b` callers), and
 every target is checked not to be an epilogue (lwz r12, -8(r1);
 mtlr; blr -- the tail of another function, which returns
 immediately; that FAILS the audit, it is an identity finding).
@@ -117,12 +118,13 @@ def section_shifts(img):
 
 
 def parse_comment_claims(config_path):
-    """{flat: {tu_pe, entry_start, entry_size, b_caller}} from the
+    """{flat: {tu_pe, entry_start, entry_size, b_caller, disc_pe}} from the
     trailing comments on each entry line. Missing keys mean the
     comment does not claim that value; the audit does not fail on a
     missing claim, only on a wrong one."""
     claims = {}
     pat_tu = re.compile(r"TU PE 0x([0-9A-Fa-f]+)")
+    pat_disc = re.compile(r"disc PE 0x([0-9A-Fa-f]+)")
     pat_into = re.compile(r"into 0x([0-9A-Fa-f]+) \(size 0x([0-9a-f]+)\)")
     pat_start = re.compile(r"START \(size 0x([0-9a-f]+)\)")
     pat_b = re.compile(r"b from 0x([0-9A-Fa-f]+)")
@@ -136,6 +138,9 @@ def parse_comment_claims(config_path):
         t = pat_tu.search(comment)
         if t:
             c["tu_pe"] = int(t.group(1), 16)
+        d = pat_disc.search(comment)
+        if d:
+            c["disc_pe"] = int(d.group(1), 16)
         i = pat_into.search(comment)
         if i:
             c["entry_start"] = int(i.group(1), 16)
@@ -158,7 +163,7 @@ def is_epilogue_target(img, va):
     target returns immediately: whatever calls it gets no work done,
     and the hunt fragments that "prove" it live in the code AFTER
     the blr (the following function), not in the target's own body.
-    The one case in this config is sub_82B4A208 (ZlibDecompress,
+    The one case in this config is sub_82B74DF0 (ZlibDecompress,
     the exit-menu / Indonesian hook): its body is the 12-byte tail
     of the wrapper at TU PE 0x82B821D0, and the hook can only fire
     if codegen seals that epilogue address and the wrapper's
@@ -442,24 +447,35 @@ def run_audit(tu_path, disc_path, config_path):
         summary[contain] += 1
         if contain == "SPANNING":
             spanning.append((flat, name))
-        # Name: sub_<disc PE>, checked against the disc image; the
-        # three tail entries name their flat address instead.
+        # Name: sub_<TU flat>, the entry's own key (round 82: disc-PE
+        # names collided with the codegen's auto-named functions at
+        # link time, dev run #13); the three tail entries name their
+        # flat address instead. The disc PE the name used to carry now
+        # lives in the comment claim ("disc PE 0x...") and is checked
+        # against the disc image below, so the disc-side verification
+        # is kept -- it just no longer rides in the symbol name.
         name_ok = False
         disc_note = ""
-        if name.startswith("sub_") and re.fullmatch(r"sub_[0-9A-Fa-f]{8}", name):
-            disc_pe = int(name[4:], 16)
+        if name == "sub_%08X" % flat:
+            name_ok = True
+        elif name.startswith("wwe2k17tu_tail_") and name[len("wwe2k17tu_tail_"):] == "%08X" % flat:
+            name_ok = True
+            disc_note = "tail entry (name is the flat address)"
+        # Disc side: the comment's disc PE claim, checked against the
+        # disc image (same START/INTERIOR classification as before).
+        # A claim that points at no disc function fails the audit --
+        # it is the same identity finding the name check used to catch.
+        disc_pe = claims.get(flat, {}).get("disc_pe")
+        if disc_pe is not None:
             df = disc.func_of(disc_pe)
             if df is None:
                 disc_note = "disc PE %#x not covered" % disc_pe
+                name_ok = False
             else:
                 dstart, dsize = df
                 disc_note = "disc %s +0x%x into %#x (size %#x)" % (
                     "START" if disc_pe == dstart else "INTERIOR",
                     disc_pe - dstart, dstart, dsize)
-                name_ok = True
-        elif name.startswith("wwe2k17tu_tail_") and name[len("wwe2k17tu_tail_"):] == "%08X" % flat:
-            name_ok = True
-            disc_note = "tail entry (name is the flat address)"
         if name_ok:
             summary["name_ok"] += 1
         else:

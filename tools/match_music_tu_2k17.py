@@ -27,7 +27,7 @@ Disc -> TU map (PE VA):
   Play_Stop_Entrance_Music_Short      0x82012BD4 -> 0x82012F54
   builder head                        0x829703B0 -> 0x829A78A0
   builder continuation (Play_MUS call) 0x82970488/90 -> 0x829A79E0/E8
-  formatter sub_829740B8              0x829740B8 -> 0x829AB750
+  formatter sub_8299E350              0x829740B8 -> 0x829AB750
   poster sub_82955478                 0x82955478 -> 0x8298C9F8
   stop poster                         0x82475E08 -> 0x824952F0
   sprintf                             0x822422E0 -> 0x8225A2F8
@@ -116,7 +116,7 @@ VERIFY_TU = [
         (0x4C, "lwz", "4(r31)"),
         (0x50, "bl", "0x829ab750"),
     ]),
-    ("formatter sub_829740B8", 0x829AB750, [
+    ("formatter sub_8299E350", 0x829AB750, [
         (0x00, "mflr", "r12"),
         (0x30, "li", "r4, 0x80"),
         (0x34, "addi", "r3, r1, 0x60"),
@@ -151,7 +151,7 @@ VERIFY_TU = [
 # caller counts: (name, va, expected count, expected caller VAs or None)
 # ---------------------------------------------------------------------------
 CALLERS_TU = [
-    ("formatter sub_829740B8", 0x829AB750, 10, [
+    ("formatter sub_8299E350", 0x829AB750, 10, [
         0x82993064, 0x829940CC, 0x8299CDE8, 0x8299CFC8, 0x829A447C,
         0x829A799C, 0x829A79E8, 0x829AC57C, 0x829B1154, 0x82A34600,
     ]),

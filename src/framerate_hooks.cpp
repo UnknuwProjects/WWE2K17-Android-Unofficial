@@ -5,9 +5,9 @@
 // both 1.00 with the same instruction count):
 //   0x837C4710     engine timing block: +8 frame rate (60/30, PAL 50/25), +12 hold flag, +28..+64 time steps, +40 frame
 //                  length in ms (2K16: 0x837A3850; read from the lis/addi pair of both functions below)
-//   sub_82A94AA8   60 -> 30 (50 -> 25): loads the 30 FPS time steps when an entrance, victory motion, replay or cinematic
+//   sub_82ABF658   60 -> 30 (50 -> 25): loads the 30 FPS time steps when an entrance, victory motion, replay or cinematic
 //                  camera starts (2K16 sub_82B23E80)
-//   sub_82A94B48   30 -> 60 (25 -> 50), skipped by the game while +12 is set (2K16 sub_82B23F20)
+//   sub_82ABF6F8   30 -> 60 (25 -> 50), skipped by the game while +12 is set (2K16 sub_82B23F20)
 //
 // The engine animates on these time steps, not on wall-clock time: skipping its switch to 30 keeps both the display
 // rate and the simulation step at 60, so scenes play at normal speed and twice as smoothly. If a scene kept at 60
@@ -40,8 +40,8 @@ inline uint32_t LoadGuestU32(const uint8_t* base, uint32_t addr) {
   return __builtin_bswap32(v);
 }
 }  // namespace
-REX_EXTERN(__imp__sub_82A94AA8);
-REX_EXTERN(__imp__sub_82A94B48);
+REX_EXTERN(__imp__sub_82ABF658);
+REX_EXTERN(__imp__sub_82ABF6F8);
 
 namespace {
 constexpr uint32_t kTimingBlock = 0x837C4710;
@@ -57,7 +57,7 @@ uint8_t* g_drop_base = nullptr;
 uint64_t Wwe2k17NowUs();  // render_hooks.cpp
 
 // The engine's switch to 30 FPS.
-extern "C" REX_FUNC(sub_82A94AA8) {
+extern "C" REX_FUNC(sub_82ABF658) {
   const uint32_t rate = LoadGuestU32(base, kFrameRate);
   g_scene_start_us.store(Wwe2k17NowUs(), std::memory_order_relaxed);
   if (REXCVAR_GET(wwe2k17_60fps) && !g_auto_off.load(std::memory_order_relaxed)) {
@@ -68,15 +68,15 @@ extern "C" REX_FUNC(sub_82A94AA8) {
     return;
   }
   REXLOG_INFO("[fps] game drops to 30 (rate {})", rate);
-  __imp__sub_82A94AA8(ctx, base);
+  __imp__sub_82ABF658(ctx, base);
 }
 
 // The engine's switch back to 60.
-extern "C" REX_FUNC(sub_82A94B48) {
+extern "C" REX_FUNC(sub_82ABF6F8) {
   const uint64_t start = g_scene_start_us.exchange(0, std::memory_order_relaxed);
   if (start) REXLOG_INFO("[fps] back to 60 after {:.2f} s", (Wwe2k17NowUs() - start) / 1e6);
   g_scene_at60.store(false, std::memory_order_relaxed);
-  __imp__sub_82A94B48(ctx, base);
+  __imp__sub_82ABF6F8(ctx, base);
 }
 
 // Once per guest present (render_hooks.cpp): while a scene runs at 60 instead of the game's 30, give it up if this PC
@@ -101,7 +101,7 @@ void Wwe2k17FramerateOnPresent(uint64_t now_us) {
   g_scene_at60.store(false, std::memory_order_relaxed);
   g_auto_off.store(true, std::memory_order_relaxed);
   PPCContext c = g_drop_ctx;
-  __imp__sub_82A94AA8(c, g_drop_base);
+  __imp__sub_82ABF658(c, g_drop_base);
   REXLOG_INFO("[fps] scene cannot hold 60 fps ({:.1f} ms per frame): the game's 30 fps is used for scenes from now on",
               avg_ms);
 }

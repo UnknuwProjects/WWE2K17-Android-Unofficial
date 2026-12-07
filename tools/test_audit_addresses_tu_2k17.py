@@ -14,7 +14,7 @@ Two halves, following tools/test_match_preflight_tu_2k17.py:
     note when the images are absent): the full audit locks its
     measured counts -- 55 entries, 2 START / 53 INTERIOR / 0 gap,
     12 contained / 43 spanning / 0 unknown, 55 names ok, 55 comments
-    ok, exactly 1 epilogue target (sub_82B4A208, the ZlibDecompress
+    ok, exactly 1 epilogue target (sub_82B74DF0, the ZlibDecompress
     hook) -- and the audit fails on that one entry only.
 
 Exit 0 only when every check passes (or is skipped for missing
@@ -96,9 +96,9 @@ def test_synthetic():
     # Comment claims: the "into" start is a FLAT address, the TU PE
     # is a PE VA, and a START entry starts at the target itself.
     text = (
-        "0x82553B18 = { name = \"sub_82541300\" }  # stock setter; "
+        "0x82553B18 = { name = \"sub_82553B18\" }  # stock setter; "
         "TU PE 0x82560F18; INTERIOR +0x28 into 0x825539F0 (size 0x220)\n"
-        "0x82487EF0 = { name = \"sub_82475E08\" }  # dispatcher; "
+        "0x82487EF0 = { name = \"sub_82487EF0\" }  # dispatcher; "
         "TU PE 0x824952F0; START (size 0x188)\n"
     )
     with tempfile.NamedTemporaryFile("w", suffix=".toml", delete=False) as fh:
@@ -162,8 +162,8 @@ def test_ground_truth(tu_path, disc_path):
     check("tick body spans (round 59)", spanning and "0x82557ce8" in spanning[0])
     check("stock setter body is contained",
           any("flat 0x82553b18" in l and "CONTAINED" in l for l in _lines))
-    check("epilogue entry is ZlibDecompress sub_82B4A208",
-          any("flat 0x82b74df0" in l and "sub_82B4A208" in l for l in _lines))
+    check("epilogue entry is ZlibDecompress sub_82B74DF0",
+          any("flat 0x82b74df0" in l and "sub_82B74DF0" in l for l in _lines))
 
 
 def main(argv):

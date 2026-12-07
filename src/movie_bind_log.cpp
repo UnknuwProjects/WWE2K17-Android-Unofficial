@@ -31,7 +31,7 @@ uint64_t Wwe2k17PresentCount();  // render_hooks.cpp
 
 #if !defined(SVR_NATIVE_RENDERER)
 
-REX_EXTERN(__imp__sub_82BA8E58);  // D3DDevice_SetTexture(device r3, sampler r4, texture r5)
+REX_EXTERN(__imp__sub_82BD3C20);  // D3DDevice_SetTexture(device r3, sampler r4, texture r5)
 
 namespace {
 
@@ -47,7 +47,7 @@ uint32_t g_logged = 0;
 
 }  // namespace
 
-extern "C" REX_FUNC(sub_82BA8E58) {
+extern "C" REX_FUNC(sub_82BD3C20) {
   if (REXCVAR_GET(wwe2k17_log_movie_binds) && ctx.r5.u32) {
     const uint32_t tex = ctx.r5.u32;
     // D3DTexture: 24 bytes of D3DResource, MipFlush, then the 6-dword fetch constant at +0x1C. Dword 1 low 6 bits
@@ -69,7 +69,7 @@ extern "C" REX_FUNC(sub_82BA8E58) {
       }
     }
   }
-  __imp__sub_82BA8E58(ctx, base);
+  __imp__sub_82BD3C20(ctx, base);
 }
 
 #endif

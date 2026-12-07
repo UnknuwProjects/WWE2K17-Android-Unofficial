@@ -10,18 +10,18 @@
 // EXIT opens the game's own Yes / No dialog ("Are you sure you want to quit the game?"); Yes closes the window cleanly.
 //
 // 2K17 functions, found by instruction similarity with 2K16 TU3's (tools/match_functions.py; similarity, instructions):
-//   sub_82B4A208  ZlibDecompress(dst r3, cap r4)              2K16 sub_82BBD158  1.00
-//   sub_827ADE28  GetMenuItemDesc(menu r3, group r4, item r5) 2K16 sub_8281B388  1.00 (sentinel +11480 read from it)
-//   sub_827AF0A0  CheckMenuItemVisible(menu, group, item)     2K16 sub_8281C6B0  0.95 (same arguments, checked)
-//   sub_827AF8A0  ResolveMenuAction(menu, group, item)        2K16 sub_8281CE98  0.79 (same arguments, checked)
-//   sub_827AFB80  ConfirmCheckAndPopup(menu, group, item)     2K16 sub_8281D090  1.00
-//   sub_8287C738  InitDialogReq(req)                          2K16 sub_828F3568  0.98 (same fields, 60 bytes now)
-//   sub_8287CFC8  ShowDialog(mgr r3, req r4)                  2K16 sub_828F3DA0  0.99
-//   sub_8287ED20  EnsureDialogManager                         2K16 sub_828F5A38  1.00 (global 0x8379A62C read from it)
-//   sub_8287E1D0  PollDialogResult                            2K16 sub_828F4EF8  1.00
-//   sub_8287E2B8  DialogUpdate                                2K16 sub_828F4FE0  1.00
-//   sub_8287DB48  GetDialogResult                             2K16 sub_828F48E8  1.00
-//   sub_8287C790  ResetDialog                                 2K16 sub_828F35C0  1.00
+//   sub_82B74DF0  ZlibDecompress(dst r3, cap r4)              2K16 sub_82BBD158  1.00
+//   sub_827C87F8  GetMenuItemDesc(menu r3, group r4, item r5) 2K16 sub_8281B388  1.00 (sentinel +11480 read from it)
+//   sub_827C9A70  CheckMenuItemVisible(menu, group, item)     2K16 sub_8281C6B0  0.95 (same arguments, checked)
+//   sub_827CA270  ResolveMenuAction(menu, group, item)        2K16 sub_8281CE98  0.79 (same arguments, checked)
+//   sub_827CA550  ConfirmCheckAndPopup(menu, group, item)     2K16 sub_8281D090  1.00
+//   sub_828A5820  InitDialogReq(req)                          2K16 sub_828F3568  0.98 (same fields, 60 bytes now)
+//   sub_828A60B0  ShowDialog(mgr r3, req r4)                  2K16 sub_828F3DA0  0.99
+//   sub_828A7E40  EnsureDialogManager                         2K16 sub_828F5A38  1.00 (global 0x8379A62C read from it)
+//   sub_828A72B8  PollDialogResult                            2K16 sub_828F4EF8  1.00
+//   sub_828A73A0  DialogUpdate                                2K16 sub_828F4FE0  1.00
+//   sub_828A6C30  GetDialogResult                             2K16 sub_828F48E8  1.00
+//   sub_828A5878  ResetDialog                                 2K16 sub_828F35C0  1.00
 // Left out: 2K16's SetupMenuSlot brightness override for the EXIT row (its slot layout changed in 2K17, 0.85).
 // The "Xbox 360" -> "PC" texts are done by text_hooks.cpp. Off with wwe2k17_exit_menu = false.
 
@@ -51,18 +51,18 @@ REXCVAR_DEFINE_BOOL(wwe2k17_indonesian_slot_growth, true, "WWE2K17",
                     "Indonesian game text: rebuild each string table in place so translations longer than "
                     "their slot fit; off keeps the old in-place substitution, where a longer text stays English");
 
-REX_EXTERN(__imp__sub_82B4A208);  // ZlibDecompress
-REX_EXTERN(__imp__sub_827ADE28);  // GetMenuItemDesc
-REX_EXTERN(__imp__sub_827AF0A0);  // CheckMenuItemVisible
-REX_EXTERN(__imp__sub_827AF8A0);  // ResolveMenuAction
-REX_EXTERN(__imp__sub_827AFB80);  // ConfirmCheckAndPopup
-REX_EXTERN(sub_8287C738);         // InitDialogReq
-REX_EXTERN(__imp__sub_8287CFC8);  // ShowDialog
-REX_EXTERN(sub_8287ED20);         // EnsureDialogManager
-REX_EXTERN(sub_8287E1D0);         // PollDialogResult
-REX_EXTERN(__imp__sub_8287E2B8);  // DialogUpdate
-REX_EXTERN(sub_8287DB48);         // GetDialogResult
-REX_EXTERN(__imp__sub_8287C790);  // ResetDialog
+REX_EXTERN(__imp__sub_82B74DF0);  // ZlibDecompress
+REX_EXTERN(__imp__sub_827C87F8);  // GetMenuItemDesc
+REX_EXTERN(__imp__sub_827C9A70);  // CheckMenuItemVisible
+REX_EXTERN(__imp__sub_827CA270);  // ResolveMenuAction
+REX_EXTERN(__imp__sub_827CA550);  // ConfirmCheckAndPopup
+REX_EXTERN(sub_828A5820);         // InitDialogReq
+REX_EXTERN(__imp__sub_828A60B0);  // ShowDialog
+REX_EXTERN(sub_828A7E40);         // EnsureDialogManager
+REX_EXTERN(sub_828A72B8);         // PollDialogResult
+REX_EXTERN(__imp__sub_828A73A0);  // DialogUpdate
+REX_EXTERN(sub_828A6C30);         // GetDialogResult
+REX_EXTERN(__imp__sub_828A5878);  // ResetDialog
 
 namespace {
 
@@ -106,7 +106,7 @@ uint32_t RawMenuItemDesc(PPCContext& ctx, uint8_t* base, uint32_t menu_obj, uint
   ctx.r3.u64 = menu_obj;
   ctx.r4.s64 = int32_t(group_id);
   ctx.r5.s64 = int32_t(item_id);
-  __imp__sub_827ADE28(ctx, base);
+  __imp__sub_827C87F8(ctx, base);
   const uint32_t desc = ctx.r3.u32;
   ctx = saved;
   return desc;
@@ -222,10 +222,10 @@ void SubstituteIndonesianFitOnly(uint8_t* p, uint32_t dst_cap, uint32_t count,
 
 // --- String tables: "WWE SHOP" -> "EXIT" (and the ID of the Xbox Live offline notice) ------------------------------
 
-extern "C" REX_FUNC(sub_82B4A208) {
+extern "C" REX_FUNC(sub_82B74DF0) {
   const uint32_t dst = ctx.r3.u32;
   const uint32_t dst_cap = ctx.r4.u32;
-  __imp__sub_82B4A208(ctx, base);
+  __imp__sub_82B74DF0(ctx, base);
   if (ctx.r3.u32 != 0 && dst != 0 && dst_cap >= 20) wwe2k17::MaybeDumpStringTable(base + dst, dst_cap);
   if (!On() || ctx.r3.u32 == 0 || dst == 0 || dst_cap < 20) return;
   uint8_t* const p = base + dst;
@@ -287,7 +287,7 @@ extern "C" REX_FUNC(sub_82B4A208) {
 
 // --- The retired Xbox Live notice is not shown ----------------------------------------------------------------------
 
-extern "C" REX_FUNC(sub_8287CFC8) {
+extern "C" REX_FUNC(sub_828A60B0) {
   const uint32_t req_ea = ctx.r4.u32;
   const uint32_t message_id = req_ea ? Ld32(base, req_ea + 4) : 0;
   if (On() && message_id &&
@@ -296,14 +296,14 @@ extern "C" REX_FUNC(sub_8287CFC8) {
     ctx.r3.u64 = 0;
     return;
   }
-  __imp__sub_8287CFC8(ctx, base);
+  __imp__sub_828A60B0(ctx, base);
 }
 
 // --- Main Menu entries -----------------------------------------------------------------------------------------------
 
-extern "C" REX_FUNC(sub_827ADE28) {
+extern "C" REX_FUNC(sub_827C87F8) {
   if (!On()) {
-    __imp__sub_827ADE28(ctx, base);
+    __imp__sub_827C87F8(ctx, base);
     return;
   }
   const uint32_t menu_obj = ctx.r3.u32, group_id = ctx.r4.u32, item_id = ctx.r5.u32;
@@ -315,7 +315,7 @@ extern "C" REX_FUNC(sub_827ADE28) {
   ctx.r3.u64 = desc;
 }
 
-extern "C" REX_FUNC(sub_827AF0A0) {
+extern "C" REX_FUNC(sub_827C9A70) {
   if (On()) {
     const uint32_t str_id = GetMenuItemStringId(ctx, base, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32);
     if (str_id == kMainMenuXboxLiveStringId) {
@@ -327,20 +327,20 @@ extern "C" REX_FUNC(sub_827AF0A0) {
       return;
     }
   }
-  __imp__sub_827AF0A0(ctx, base);
+  __imp__sub_827C9A70(ctx, base);
 }
 
-extern "C" REX_FUNC(sub_827AF8A0) {
+extern "C" REX_FUNC(sub_827CA270) {
   if (On()) ctx.r5.u64 = GetActionItemIndex(ctx, base, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32);
-  __imp__sub_827AF8A0(ctx, base);
+  __imp__sub_827CA270(ctx, base);
 }
 
 // --- EXIT pressed: the game's own Yes / No dialog --------------------------------------------------------------------
 
-extern "C" REX_FUNC(sub_827AFB80) {
+extern "C" REX_FUNC(sub_827CA550) {
   const uint32_t menu_obj = ctx.r3.u32, group_id = ctx.r4.u32, item_id = ctx.r5.u32;
   if (!On()) {
-    __imp__sub_827AFB80(ctx, base);
+    __imp__sub_827CA550(ctx, base);
     return;
   }
   const uint32_t str_id = GetMenuItemStringId(ctx, base, menu_obj, group_id, item_id);
@@ -352,7 +352,7 @@ extern "C" REX_FUNC(sub_827AFB80) {
     const PPCContext saved = ctx;
     ctx.r3.s64 = 0;
     ctx.r4.s64 = 64;
-    sub_8287ED20(ctx, base);  // EnsureDialogManager
+    sub_828A7E40(ctx, base);  // EnsureDialogManager
     const uint32_t dialog_mgr = Ld32(base, kDialogMgr);
     if (!dialog_mgr) {
       REXLOG_WARN("[menu] no DialogManager: closing without confirmation");
@@ -366,7 +366,7 @@ extern "C" REX_FUNC(sub_827AFB80) {
     const uint32_t text_ea = storage.text_ea ? storage.text_ea : (req_ea + 64);
     std::memcpy(base + text_ea, kExitConfirmationPrompt, sizeof(kExitConfirmationPrompt));
     ctx.r3.u64 = req_ea;
-    sub_8287C738(ctx, base);  // InitDialogReq
+    sub_828A5820(ctx, base);  // InitDialogReq
     St32(base, req_ea + 0, 2);             // Yes / No dialog
     St32(base, req_ea + 4, 30721);         // message ID (the custom text below is shown instead, as in 2K16)
     St32(base, req_ea + 8, text_ea);       // "Are you sure you want to quit the game?"
@@ -375,7 +375,7 @@ extern "C" REX_FUNC(sub_827AFB80) {
     St32(base, req_ea + 28, 0);            // default: Yes
     ctx.r3.u64 = dialog_mgr;
     ctx.r4.u64 = req_ea;
-    __imp__sub_8287CFC8(ctx, base);  // ShowDialog
+    __imp__sub_828A60B0(ctx, base);  // ShowDialog
     ctx = saved;
     g_exit_dialog_pending.store(true);
     REXLOG_INFO("[menu] quit confirmation shown");
@@ -383,22 +383,22 @@ extern "C" REX_FUNC(sub_827AFB80) {
     return;
   }
   ctx.r5.u64 = GetActionItemIndex(ctx, base, menu_obj, group_id, item_id);
-  __imp__sub_827AFB80(ctx, base);
+  __imp__sub_827CA550(ctx, base);
 }
 
 // Every frame while a dialog is up: Yes closes the game, No goes back to the Main Menu.
-extern "C" REX_FUNC(sub_8287E2B8) {
-  __imp__sub_8287E2B8(ctx, base);
+extern "C" REX_FUNC(sub_828A73A0) {
+  __imp__sub_828A73A0(ctx, base);
   if (!g_exit_dialog_pending.load()) return;
   PPCContext poll = ctx;
-  sub_8287E1D0(poll, base);  // PollDialogResult
+  sub_828A72B8(poll, base);  // PollDialogResult
   const int32_t status = poll.r3.s32;
   if (status == -2) return;  // still waiting
   g_exit_dialog_pending.store(false);
   if (const uint32_t dialog_mgr = Ld32(base, kDialogMgr)) {
     PPCContext reset = ctx;
     reset.r3.u64 = dialog_mgr;
-    __imp__sub_8287C790(reset, base);  // ResetDialog
+    __imp__sub_828A5878(reset, base);  // ResetDialog
   }
   if (status == 1) {
     RequestCleanClose();
@@ -408,12 +408,12 @@ extern "C" REX_FUNC(sub_8287E2B8) {
 }
 
 // Dialog dismissed another way (B / back): Yes still closes.
-extern "C" REX_FUNC(sub_8287C790) {
+extern "C" REX_FUNC(sub_828A5878) {
   const uint32_t dialog_mgr = ctx.r3.u32;
   if (g_exit_dialog_pending.exchange(false)) {
     PPCContext check = ctx;
     check.r3.u64 = dialog_mgr;
-    sub_8287DB48(check, base);  // GetDialogResult
+    sub_828A6C30(check, base);  // GetDialogResult
     const uint32_t result = check.r3.u32;
     const uint32_t raw_sel = dialog_mgr ? Ld32(base, dialog_mgr + 64) : 0xFFFFFFFFu;
     if (result == 1 || raw_sel == 0) {
@@ -422,5 +422,5 @@ extern "C" REX_FUNC(sub_8287C790) {
       REXLOG_INFO("[menu] quit cancelled");
     }
   }
-  __imp__sub_8287C790(ctx, base);
+  __imp__sub_828A5878(ctx, base);
 }

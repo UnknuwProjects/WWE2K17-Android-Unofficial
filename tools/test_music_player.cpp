@@ -45,8 +45,8 @@ namespace fs = std::filesystem;
 using namespace wwe2k17::music_player;
 
 // The two originals the hooks call through: no-ops on the host.
-extern "C" void __imp__sub_829740B8(rex::PPCContext&, uint64_t) {}
-extern "C" void __imp__sub_82475E08(rex::PPCContext&, uint64_t) {}
+extern "C" void __imp__sub_8299E350(rex::PPCContext&, uint64_t) {}
+extern "C" void __imp__sub_82487EF0(rex::PPCContext&, uint64_t) {}
 
 static int g_checks = 0, g_failures = 0;
 #define PROGRESS(msg) \
@@ -202,7 +202,7 @@ int main(int argc, char** argv) {
     ctx.r5.u32 = id;
     ctx.r6.u32 = var;
     ctx.r7.u32 = mode;
-    rex_hook_sub_829740B8(ctx, 0);
+    rex_hook_sub_8299E350(ctx, 0);
   };
   constexpr uint32_t kObj = 0x1000, kTpl = 0x82059714;
   auto SetGuestString = [](uint32_t addr, const char* s) {
@@ -249,7 +249,7 @@ int main(int argc, char** argv) {
     rex::PPCContext ctx;
     ctx.r31.u32 = r31;
     ctx.r29.u32 = r29;
-    rex_hook_sub_82475E08(ctx, 0);
+    rex_hook_sub_82487EF0(ctx, 0);
   };
   Dispatch(kStopBase - 100, kStopBase - 100);  // delta 0: the song stops
   CHECK(!g_current_valid);

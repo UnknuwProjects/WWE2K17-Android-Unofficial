@@ -13,8 +13,8 @@ How a hook site resolves (the round-53 trap): SVR_HOOK_* expands to
 REX_EXTERN(__imp__##subroutine) + REX_FUNC(subroutine), so a literal
 grep for sub_XXXXXXXX misses every D3D hook. The D3D names in
 src/native/wwe2k17_d3d_names.h are #defines (D3DDevice_SetTexture ->
-sub_82BA8E58), so a hook site naming D3DDevice_SetTexture IS a hook
-on sub_82BA8E58. Names with no #define (D3DResource_*, D3DQuery_*,
+sub_82BD3C20), so a hook site naming D3DDevice_SetTexture IS a hook
+on sub_82BD3C20. Names with no #define (D3DResource_*, D3DQuery_*,
 *_Lock, bdBuildGammaRampLUT, rex_*, bdPhysical*, NtCreateFile, ...)
 resolve through the SDK's XDK layer, not through config -- they are
 listed, not failed. REX_HOOK(__imp__NtCreateFile, ...) hooks an SDK
@@ -58,9 +58,9 @@ KNOWN_UNREFERENCED = {
     "wwe2k17tu_tail_826E3558": "codegen-internal tail entry (b caller)",
     "wwe2k17tu_tail_82E0E38C": "codegen-internal tail entry (b caller)",
     "wwe2k17tu_tail_830CA7D0": "codegen-internal tail entry (b caller)",
-    "sub_82541398": "cheat family (has-stock); R59 calls the setter, not this",
-    "sub_825414D0": "cheat family (meter getter); R59 reads back via full-test",
-    "sub_825440B8": "cheat family (stock increment); R59 calls setter(3)",
+    "sub_82553BB0": "cheat family (has-stock); R59 calls the setter, not this",
+    "sub_82553CE8": "cheat family (meter getter); R59 reads back via full-test",
+    "sub_82556910": "cheat family (stock increment); R59 calls setter(3)",
 }
 
 # D3D names the header maps but no hook site ever uses. Present and

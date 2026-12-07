@@ -2,7 +2,7 @@
 //
 // The game builds its entrance-theme Wwise event name from a template,
 // "Play_MUS_%04d_%02d_%01d_0", in the music builder, formats it through
-// sub_829740B8 (TU 1.04 PE 0x829AB750, flat 0x8299E350) and posts it
+// sub_8299E350 (TU 1.04 PE 0x829AB750, flat 0x8299E350) and posts it
 // (work/2K17-MUSIC-MODS.md §5/P5). The mute hook (src/music_mute.h)
 // already blanks that name. This header is the other half: when the
 // player has staged a replacement song for the theme being formatted,
@@ -40,7 +40,7 @@
 //     returns true, so the mute hook blanks the game's theme; a miss
 //     returns false and the game's theme plays untouched. A repeat
 //     format of the triple already playing does not restart the song.
-//   - The stop dispatcher (sub_82475E08, TU 1.04 PE 0x824952F0, flat
+//   - The stop dispatcher (sub_82487EF0, TU 1.04 PE 0x824952F0, flat
 //     0x82487EF0) posts Play_Stop_Entrance_Music / ..._Short through
 //     a vtable call when the entrance ends. This header hooks it and
 //     stops the player when its filter says the stop blocks ran.
@@ -87,7 +87,7 @@
 //   body reaches into the following entries — the same spanning
 //   shape as the round-58 formatter and the round-59 tick, so
 //   sealing it is unproven until the first codegen run. If the
-//   link fails on __imp__sub_82475E08, that shape is the first
+//   link fails on __imp__sub_82487EF0, that shape is the first
 //   suspect.
 // - NOT proven: playback itself. No audio can be proven offline
 //   in this VM — the phone run (an entrance with a staged file,
@@ -810,11 +810,11 @@ inline void Install(const std::filesystem::path& user_data_root) {
 // player only stops when the filter says a stop block ran. The probe
 // logs every entry (r31, r29, delta) so the first phone run proves
 // or refutes the filter — see the header comment for the cr6 caveat.
-REX_EXTERN(__imp__sub_82475E08);
+REX_EXTERN(__imp__sub_82487EF0);
 
-REX_HOOK_RAW(sub_82475E08) {
+REX_HOOK_RAW(sub_82487EF0) {
   using namespace wwe2k17::music_player;
-  __imp__sub_82475E08(ctx, base);
+  __imp__sub_82487EF0(ctx, base);
   (void)base;
   if (!REXCVAR_GET(wwe2k17_music_player)) return;
   const uint32_t r31 = ctx.r31.u32, r29 = ctx.r29.u32;

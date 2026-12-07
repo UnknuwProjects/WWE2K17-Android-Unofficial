@@ -2,7 +2,7 @@
 //
 // The game builds its entrance-theme Wwise event name from a template,
 // "Play_MUS_%04d_%02d_%01d_0", in the music builder (work/2K17-MUSIC-MODS.md
-// §2). The builder calls the formatter sub_829740B8 (TU 1.04 PE 0x829AB750,
+// §2). The builder calls the formatter sub_8299E350 (TU 1.04 PE 0x829AB750,
 // flat 0x8299E350) with r3 = the music object, r4 = the template, r5 = the
 // music id [obj+4], r6 = the variation [obj+0x58], r7 = the mode [obj+0x5c];
 // the formatted name lands at [obj+8] and is posted from there. The
@@ -33,7 +33,7 @@
 //   Interior entries seal at link time when their bodies fit the entry;
 //   this spanning shape is
 //   unproven until the first codegen run. If the link fails on
-//   __imp__sub_829740B8, that shape is the first suspect.
+//   __imp__sub_8299E350, that shape is the first suspect.
 //
 // Behaviour: the hook always calls the original first, so the other 9
 // formatter call sites behave exactly as today. It reads the formatted
@@ -91,15 +91,15 @@ inline constexpr uint32_t kNameOffset = 8;
 
 }  // namespace wwe2k17::music_mute
 
-REX_EXTERN(__imp__sub_829740B8);
+REX_EXTERN(__imp__sub_8299E350);
 
-REX_HOOK_RAW(sub_829740B8) {
+REX_HOOK_RAW(sub_8299E350) {
   using namespace wwe2k17::music_mute;
   const uint32_t obj = ctx.r3.u32;
   const uint32_t fmt = ctx.r4.u32;
   // Captured before the original call: the formatter may clobber them, and the probe logs the triple.
   const uint32_t id = ctx.r5.u32, var = ctx.r6.u32, mode = ctx.r7.u32;
-  __imp__sub_829740B8(ctx, base);
+  __imp__sub_8299E350(ctx, base);
   (void)base;  // the hook reads through bd::mem::str / bd::mem::at, not the raw base pointer.
   if (!obj || fmt != kMusicTemplate) return;  // any other template: behave exactly as today.
   // Copy the name first: muting blanks the guest string below, and the logs below must print

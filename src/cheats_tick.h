@@ -4,7 +4,7 @@
 // Reverse is a probe only in this round -- it never forces a return.
 //
 // How the tick works (all addresses TU 1.04, work/2K17-CHEAT-HUNT-55.md):
-// the momentum update function is sub_82545558 (disc PE) / TU PE
+// the momentum update function is sub_82557CE8 (TU flat) / TU PE
 // 0x825650E8 / TU flat 0x82557CE8. It takes the match object in r3 (the
 // X object), is called once per update from 0x82566A94 inside the
 // match-update function 0x825664D8 (TU PE), and does four timers -1 per
@@ -18,8 +18,8 @@
 // cheat refills, so the refill wins for the frame.
 //
 // How the setters are called: the stock setter (TU flat 0x82553B18,
-// symbol sub_82541300) and the meter setter (TU flat 0x82553D60,
-// symbol sub_82541548) both take r3 = the X object itself -- the same
+// symbol sub_82553B18) and the meter setter (TU flat 0x82553D60,
+// symbol sub_82553D60) both take r3 = the X object itself -- the same
 // object the tick receives in ctx.r3 -- and r4 = the stock count /
 // f1 = the meter fraction. They do their own validation, role gating
 // and worker-vs-direct resolution internally (read from the TU image,
@@ -66,10 +66,10 @@
 //   at link time when their bodies fit the entry; this spanning
 //   shape is unproven until the first codegen run (same caveat class
 //   as the round-58 music formatter). If the link fails on
-//   __imp__sub_82545558, that shape is the first suspect.
+//   __imp__sub_82557CE8, that shape is the first suspect.
 // - Role-setup and the sequence tests: not found (round 59), not used.
 //
-// Auto Reverse (probe only): the interaction test sub_825B94D0 (TU PE
+// Auto Reverse (probe only): the interaction test sub_825CC098 (TU PE
 // 0x825D9498 / flat 0x825CC098) is hooked and the original is always
 // called first. Only when ctx.lr is an executor return (TU PE
 // 0x8257030C or 0x82570444 -- the instruction after the bl to the test
@@ -243,18 +243,18 @@ inline bool HasTeammate(uint32_t comp, uint32_t index) {
 }  // namespace wwe2k17::cheats
 
 // The game functions the tick calls and reads back. Symbols keep the
-// DISC PE name (round 53 rule: src/ references sub_<disc PE>); the
-// config entries are the TU flat addresses.
-REX_EXTERN(__imp__sub_82545558);  // the momentum tick itself (TU flat 0x82557CE8)
-REX_EXTERN(__imp__sub_82541300);  // stock setter (r3 = X, r4 = count; TU flat 0x82553B18)
-REX_EXTERN(__imp__sub_82541548);  // meter setter (r3 = X, f1 = fraction; TU flat 0x82553D60)
-REX_EXTERN(__imp__sub_82541288);  // stock getter (r3 = X; TU flat 0x82553AA0)
-REX_EXTERN(__imp__sub_825415C0);  // meter-full test (r3 = X, 1 iff meter >= 1.0; TU flat 0x82553DD8)
-REX_EXTERN(__imp__sub_825B94D0);  // reversal interaction test (TU flat 0x825CC098)
+// TU FLAT name (round 82 rule: src/ references sub_<TU flat>, the same
+// address as the config key); the config entries are the TU flat addresses.
+REX_EXTERN(__imp__sub_82557CE8);  // the momentum tick itself (TU flat 0x82557CE8)
+REX_EXTERN(__imp__sub_82553B18);  // stock setter (r3 = X, r4 = count; TU flat 0x82553B18)
+REX_EXTERN(__imp__sub_82553D60);  // meter setter (r3 = X, f1 = fraction; TU flat 0x82553D60)
+REX_EXTERN(__imp__sub_82553AA0);  // stock getter (r3 = X; TU flat 0x82553AA0)
+REX_EXTERN(__imp__sub_82553DD8);  // meter-full test (r3 = X, 1 iff meter >= 1.0; TU flat 0x82553DD8)
+REX_EXTERN(__imp__sub_825CC098);  // reversal interaction test (TU flat 0x825CC098)
 
-REX_HOOK_RAW(sub_82545558) {
+REX_HOOK_RAW(sub_82557CE8) {
   using namespace wwe2k17::cheats;
-  __imp__sub_82545558(ctx, base);  // the game's own momentum update first, always
+  __imp__sub_82557CE8(ctx, base);  // the game's own momentum update first, always
   const bool finisher = REXCVAR_GET(wwe2k17_cheat_inf_finisher);
   const bool signature = REXCVAR_GET(wwe2k17_cheat_inf_signature);
   const bool probe = REXCVAR_GET(wwe2k17_cheat_probe);
@@ -308,11 +308,11 @@ REX_HOOK_RAW(sub_82545558) {
   }
   Caller call(ctx, base);
   if (finisher && !seat.stock_dead) {
-    call.Call(__imp__sub_82541300, {x, kStockCap});
+    call.Call(__imp__sub_82553B18, {x, kStockCap});
     g_finisher_applied.fetch_add(1, std::memory_order_relaxed);
     if (!seat.stock_verified) {
       seat.stock_verified = true;
-      if (call.Call(__imp__sub_82541288, {x}) != kStockCap) {
+      if (call.Call(__imp__sub_82553AA0, {x}) != kStockCap) {
         seat.stock_dead = true;  // the setter did not stick: stop calling it for this seat
         REXLOG_WARN("[wwe2k17][cheats] stock setter did not stick for slot {} (comp 0x{:08X})",
                     slot, comp);
@@ -320,11 +320,11 @@ REX_HOOK_RAW(sub_82545558) {
     }
   }
   if (signature && !seat.meter_dead) {
-    call.CallF1(__imp__sub_82541548, {x}, kFullMeter);
+    call.CallF1(__imp__sub_82553D60, {x}, kFullMeter);
     g_signature_applied.fetch_add(1, std::memory_order_relaxed);
     if (!seat.meter_verified) {
       seat.meter_verified = true;
-      if (call.Call(__imp__sub_825415C0, {x}) == 0) {
+      if (call.Call(__imp__sub_82553DD8, {x}) == 0) {
         seat.meter_dead = true;  // the setter did not stick: stop calling it for this seat
         REXLOG_WARN("[wwe2k17][cheats] meter setter did not stick for slot {} (comp 0x{:08X})",
                     slot, comp);
@@ -333,13 +333,13 @@ REX_HOOK_RAW(sub_82545558) {
   }
 }
 
-REX_HOOK_RAW(sub_825B94D0) {
+REX_HOOK_RAW(sub_825CC098) {
   using namespace wwe2k17::cheats;
   // Captured before the original call: it may clobber them, and the probe logs the arguments.
   const uint32_t a3 = ctx.r3.u32, a4 = ctx.r4.u32, a5 = ctx.r5.u32, a6 = ctx.r6.u32,
                  a7 = ctx.r7.u32;
   const uint32_t lr = ctx.lr;
-  __imp__sub_825B94D0(ctx, base);  // the game's own test first, always
+  __imp__sub_825CC098(ctx, base);  // the game's own test first, always
   const int32_t result = ctx.r3.s32;
   if (!REXCVAR_GET(wwe2k17_cheat_reverse_probe)) return;
   // Liveness (round 63 audit): one line on the first call, whatever the

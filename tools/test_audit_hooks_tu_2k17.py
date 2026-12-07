@@ -62,7 +62,7 @@ def test_synthetic():
     # strip_comments keeps the newlines inside a /* */ block, so a
     # site after the block still reports its true line number.
     src = ("int a;\n/* a block\nspanning three\nlines */\n"
-           "REX_FUNC(sub_82B4A208);\n")
+           "REX_FUNC(sub_82B74DF0);\n")
     stripped = h.strip_comments(src)
     check("comment stripper keeps block newlines",
           stripped.count("\n") == src.count("\n"))
@@ -82,7 +82,7 @@ def test_audit(repo):
     dead_only = sorted(n for n, uses in detail["referenced"].items()
                        if all(not u[3] for u in uses))
     check("dead-branch-only references are SetStreamSource + SetIndices",
-          dead_only == ["sub_82BAF538", "sub_82BAF6E0"], "%s" % (dead_only,))
+          dead_only == ["sub_82BD99C0", "sub_82BD9B68"], "%s" % (dead_only,))
     check("49 game functions are referenced",
           len(detail["referenced"]) == 49, "%d" % len(detail["referenced"]))
     check("51 SDK-side names are listed",
