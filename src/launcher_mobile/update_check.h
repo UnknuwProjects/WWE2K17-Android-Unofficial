@@ -11,6 +11,11 @@
 //
 // Pure (no includes beyond the standard library): the caller fetches the
 // JSON and hands the body to ReadAndroidRelease.
+//
+// Header-only: both launcher translation units (mobile_main.cpp and
+// platform_android.cpp, via mobile_platform.h) include this file, so the
+// helpers below must be inline — a plain definition here would be
+// emitted once per unit and fail the link with duplicate symbols.
 #pragma once
 
 #include <cctype>
@@ -30,7 +35,7 @@ struct UpdateInfo {
 // hotfix: 1.0.0.1 is newer than 1.0.0. A release that does not parse is
 // treated as newer, because a badly named tag still means a real release,
 // and the player can decide.
-bool IsNewer(const std::string& version, const std::string& current) {
+inline bool IsNewer(const std::string& version, const std::string& current) {
   auto part = [](const std::string& v, int n, bool& bad) {
     size_t at = 0;
     for (int i = 0; i < n; ++i) {
@@ -61,7 +66,7 @@ bool IsNewer(const std::string& version, const std::string& current) {
 // Is this the URL the updater may download? GitHub release downloads of
 // this port's own assets only - never a bare github.com or object
 // storage address, and never a .apk from anywhere else.
-bool IsOurAssetUrl(const std::string& url) {
+inline bool IsOurAssetUrl(const std::string& url) {
   if (url.rfind("https://github.com/UnknuwProjects/WWE2K17-Android-Unofficial/", 0) != 0 &&
       url.rfind("https://objects.githubusercontent.com/", 0) != 0)
     return false;
@@ -72,7 +77,7 @@ bool IsOurAssetUrl(const std::string& url) {
 // answer). The notes carry the SHA-256 the build wrote as
 // "sha256:<hex>"; the file is skipped when no
 // digest is found.
-UpdateInfo ReadAndroidRelease(const std::string& body) {
+inline UpdateInfo ReadAndroidRelease(const std::string& body) {
   UpdateInfo out;
   const std::string tag = "\"tag_name\":\"";
   const size_t at = body.find(tag);
