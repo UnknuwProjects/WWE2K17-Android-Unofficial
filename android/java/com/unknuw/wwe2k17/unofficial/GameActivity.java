@@ -271,13 +271,13 @@ public class GameActivity extends SDLActivity {
     }
 
     // restart = the settings panel asked to come back (EXTRA_RESTART_GAME); the launcher
-    // auto-PLAYs once from the restart marker — see LauncherActivity.
+    // auto-PLAYs once from the restart flag — see QuickStartActivity.
     // Every exit runs through here, so the boot trial goes here too: a clean exit of any kind
     // (quit dialog, settings restart, the game's own exit request) removes it, and a marker
     // left behind means the game died instead of quitting.
     private void leaveForLauncher(boolean restart) {
         removeBootTrial();
-        Intent i = new Intent(this, LauncherActivity.class).putExtra(EXTRA_FROM_GAME, true);
+        Intent i = new Intent(this, QuickStartActivity.class).putExtra(EXTRA_FROM_GAME, true);
         if (restart) i.putExtra(EXTRA_RESTART_GAME, true);
         startActivity(i);
         finish();

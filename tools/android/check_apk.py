@@ -42,7 +42,7 @@ ROOT = HERE.parent.parent
 # No WWE 2K17 APK has shipped yet (the first release is v1.0.0). The floor
 # becomes the first shipped code the moment one exists.
 LAST_SHIPPED_CODE = 0
-ACTIVITIES = ('LauncherActivity', 'GameActivity', 'TouchEditActivity')
+ACTIVITIES = ('QuickStartActivity', 'LauncherActivity', 'GameActivity', 'TouchEditActivity')
 # The native libraries build_apk.ps1 packs into every APK (its $libs table).
 LIBRARIES = ('libc++_shared.so', 'librexruntime.so', 'librexgpu-xenos.so', 'libmain.so', 'liblauncher.so',
              'libhook_impl.so', 'libmain_hook.so')

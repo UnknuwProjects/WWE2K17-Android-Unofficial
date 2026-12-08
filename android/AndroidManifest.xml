@@ -51,8 +51,12 @@
         android:enableOnBackInvokedCallback="true"
         android:hardwareAccelerated="true">
 
+        <!-- Round 89: the plain-Java start screen is the LAUNCHER activity while the native launcher is bypassed
+             (LauncherActivity + liblauncher.so never opens on the player's phone). It loads no native library, reads
+             the saved game file and settings, and starts GameActivity. LauncherActivity below is demoted, not
+             removed, so the native launcher comes back by flipping the two activities' exported flags and filters. -->
         <activity
-            android:name=".LauncherActivity"
+            android:name=".QuickStartActivity"
             android:exported="true"
             android:label="WWE 2K17"
             android:screenOrientation="fullUser"
@@ -64,6 +68,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Demoted in round 89 (no LAUNCHER filter, not exported): the native launcher stays in the app, untouched,
+             so it can be restored by giving this activity the filter and exported=true again and demoting QuickStart. -->
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="false"
+            android:label="WWE 2K17"
+            android:screenOrientation="fullUser"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.NoTitleBar"
+            android:configChanges="layoutDirection|locale|fontScale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density|colorMode|fontWeightAdjustment|grammaticalGender|mcc|mnc|touchscreen" />
 
         <activity
             android:name=".GameActivity"
