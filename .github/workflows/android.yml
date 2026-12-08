@@ -31,10 +31,14 @@
 #     KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD, written to
 #     $RUNNER_TEMP/release.jks and handed to build_apk.ps1 through
 #     WWE2K17_KEYSTORE (+ the matching password/alias env vars). The
-#     step fails hard when a secret is missing, and verifies the
-#     keystore's SHA-256 against tools/android/signing_fingerprint.txt
-#     (which already names the release key; this file is verified,
-#     never rewritten).
+#     step fails hard when a secret is missing, tolerates a pasted
+#     secret's harmless wrapping (CRLF line endings, stray spaces,
+#     surrounding quotes, a data: URI prefix, the URL-safe alphabet)
+#     and names the exact fault otherwise (not base64, truncated, not
+#     a keystore, wrong alias or password, fingerprint mismatch), and
+#     verifies the keystore's SHA-256 against
+#     tools/android/signing_fingerprint.txt (which already names the
+#     release key; this file is verified, never rewritten).
 #   - Build Android passes -Release on a tag build, after checking the
 #     tag matches android/VERSION (android-v1.0.0 needs VERSION
 #     android-v1.0.0, no -dev: build_apk.ps1 -Release refuses a -dev
@@ -299,6 +303,14 @@ jobs:
       # and the player has to uninstall first. The keystore is decoded
       # to $RUNNER_TEMP/release.jks and handed to build_apk.ps1 through
       # WWE2K17_KEYSTORE (+ the password/alias env vars below).
+      # The base64 is cleaned up first (stray whitespace and CR line
+      # endings, surrounding quotes, a data: URI prefix, the URL-safe
+      # alphabet): a pasted secret is rarely byte-clean, and GNU base64
+      # fails all of those with a bare "invalid input" -- dev run #19
+      # died on exactly that. The cleaning cannot hide a wrong keystore:
+      # the fingerprint check below still has to match, and every other
+      # fault (not base64, truncated, not a keystore, wrong alias or
+      # password, fingerprint mismatch) fails with its own message.
       # The fingerprint is VERIFIED against
       # tools/android/signing_fingerprint.txt, which already names the
       # release key (SHA-256 2cf5be25...d4a0): this file is never
@@ -314,17 +326,71 @@ jobs:
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::Secret KEYSTORE_BASE64 is not set: every build needs the release keystore"; exit 1; fi
           if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then echo "::error::Secrets KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD are incomplete"; exit 1; fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          # The secret is base64 of the release keystore, but how it was
+          # pasted into the repo settings is not under this step's control:
+          # a Windows-made .b64 file wraps lines with CRLF, an editor can
+          # leave trailing spaces, a paste can carry quotes or a data: URI
+          # prefix, and some tools emit the URL-safe alphabet. GNU base64
+          # rejects all of those with a bare "invalid input", which is how
+          # dev run #19 died. Strip the harmless wrapping first -- none of
+          # it can turn a wrong keystore into the right one, because the
+          # fingerprint check below still has to match the pinned release
+          # key before anything is handed to the build.
+          clean="$KEYSTORE_BASE64"
+          # A PEM file pasted in place of the raw keystore's base64: the
+          # header line is not base64 at all, so name it instead of
+          # decoding garbage.
+          case "$clean" in
+            *"-----BEGIN"*) echo "::error::Secret KEYSTORE_BASE64 looks like a PEM file (it contains a -----BEGIN ...----- header): re-set it with the base64 of the release keystore file itself, not a PEM encoding of it"; exit 1 ;;
+          esac
+          # Strip a data: URI prefix (data:...;base64,<payload>).
+          clean="${clean#data:*;base64,}"
+          # Strip surrounding quotes, if the value was pasted with them.
+          clean="${clean#\"}"; clean="${clean%\"}"
+          clean="${clean#\'}"; clean="${clean%\'}"
+          # URL-safe alphabet back to the standard one.
+          clean="$(printf '%s' "$clean" | tr -- '-_' '+/')"
+          # Drop every whitespace byte (LF, CR, spaces, tabs).
+          clean="$(printf '%s' "$clean" | tr -d '[:space:]')"
+          if [ -z "$clean" ]; then echo "::error::Secret KEYSTORE_BASE64 holds nothing decodable (only whitespace, quotes or a data: prefix): re-set it from the release keystore"; exit 1; fi
+          bad="$(printf '%s' "$clean" | grep -o '[^A-Za-z0-9+/=]' | head -n 1 || true)"
+          if [ -n "$bad" ]; then echo "::error::Secret KEYSTORE_BASE64 is not base64: unexpected character '$bad' -- check for a truncated paste, a header line, or text pasted around the value"; exit 1; fi
+          if [ $(( ${#clean} % 4 )) -ne 0 ]; then echo "::error::Secret KEYSTORE_BASE64 has length ${#clean}, not a multiple of 4: the value looks truncated -- re-set it from the release keystore"; exit 1; fi
+          if ! printf '%s' "$clean" | base64 -d > "$RUNNER_TEMP/release.jks" 2>"$RUNNER_TEMP/base64.err"; then
+            echo "::error::Secret KEYSTORE_BASE64 failed to decode as base64 ($(cat "$RUNNER_TEMP/base64.err")): re-set it from the release keystore"
+            exit 1
+          fi
+          # A Java keystore is either JKS (magic FE ED FE ED) or PKCS12 (a
+          # DER SEQUENCE, first byte 0x30 -- keytool's default since JDK 9).
+          # The release keystore's format is not recorded anywhere, so
+          # accept both. Anything else means the secret decoded fine but
+          # is not a keystore at all (the wrong file was encoded, or text
+          # was pasted in place of the value).
+          magic="$(od -An -tx1 -N4 "$RUNNER_TEMP/release.jks" | tr -d ' \n')"
+          case "$magic" in
+            feedfeed|30*) ;;
+            *) echo "::error::KEYSTORE_BASE64 decoded to bytes starting with ${magic:-empty} -- not a Java keystore (a JKS starts FE ED FE ED, a PKCS12 starts 30): the wrong file was encoded into the secret"; exit 1 ;;
+          esac
+          # Read the key's fingerprint. keytool's own errors tell the alias
+          # and the password apart, so keep them separate instead of one
+          # vague "could not read" message.
+          kt_out="$(keytool -list -v -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>&1)" || true
+          case "$kt_out" in
+            *"does not exist"*) echo "::error::Alias '$KEY_ALIAS' does not exist in the decoded keystore: KEY_ALIAS is wrong, or the wrong keystore was encoded"; exit 1 ;;
+            *"password was incorrect"*|*"tampered with"*) echo "::error::KEYSTORE_PASSWORD does not open the decoded keystore: the store password is wrong"; exit 1 ;;
+          esac
+          fp="$(printf '%s' "$kt_out" | grep -i 'SHA256:' | sed 's/.*SHA256: *//; s/://g' | tr '[:upper:]' '[:lower:]' || true)"
+          if ! printf '%s' "$fp" | grep -Eq '^[0-9a-f]{64}$'; then echo "::error::could not read the release key's SHA-256 from the decoded keystore (keytool listed the alias but printed no SHA-256): check KEY_ALIAS and the keystore password"; exit 1; fi
+          grep -q "^$fp$" tools/android/signing_fingerprint.txt || { echo "::error::the release keystore's SHA-256 ($fp) does not match tools/android/signing_fingerprint.txt: the wrong keystore was put in the secrets, or the fingerprint file was changed — a release signed with another key cannot update an installed game"; exit 1; }
+          echo "Release key SHA-256: $fp (matches tools/android/signing_fingerprint.txt)"
+          # Only a verified keystore is handed to the build: the env vars
+          # are written after the fingerprint check, not before it.
           {
             echo "WWE2K17_KEYSTORE=$RUNNER_TEMP/release.jks"
             echo "WWE2K17_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
             echo "WWE2K17_KEY_ALIAS=$KEY_ALIAS"
             echo "WWE2K17_KEY_PASSWORD=$KEY_PASSWORD"
           } >> "$GITHUB_ENV"
-          fp=$(keytool -list -v -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep -i 'SHA256:' | sed 's/.*SHA256: *//; s/://g' | tr '[:upper:]' '[:lower:]')
-          if ! echo "$fp" | grep -Eq '^[0-9a-f]{64}$'; then echo "::error::could not read the release key's SHA-256"; exit 1; fi
-          grep -q "^$fp$" tools/android/signing_fingerprint.txt || { echo "::error::the release keystore's SHA-256 ($fp) does not match tools/android/signing_fingerprint.txt: the wrong keystore was put in the secrets, or the fingerprint file was changed — a release signed with another key cannot update an installed game"; exit 1; }
-          echo "Release key SHA-256: $fp (matches tools/android/signing_fingerprint.txt)"
 
       # Cache the built PC SDK (source + build dir + install dir). The
       # runner is a clean checkout every time, so without this the SDK is
