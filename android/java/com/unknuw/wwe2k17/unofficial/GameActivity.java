@@ -46,8 +46,11 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 import org.libsdl.app.SDLActivity;
 
@@ -339,6 +342,7 @@ public class GameActivity extends SDLActivity {
             if (!args.delete()) Log.w(TAG, "could not delete " + args);
             scanBootTrial(list);
             addDriverDirs(list);
+            addLogFile(list);
             Log.i(TAG, "arguments from args.txt: " + list);
             return list.toArray(new String[0]);
         }
@@ -355,6 +359,7 @@ public class GameActivity extends SDLActivity {
         }
         scanBootTrial(list);
         addDriverDirs(list);
+        addLogFile(list);
         Log.i(TAG, "arguments from the launcher: " + list);
         return list.toArray(new String[0]);
     }
@@ -428,6 +433,28 @@ public class GameActivity extends SDLActivity {
         list.add("--wwe2k17_android_lib_dir=" + getApplicationInfo().nativeLibraryDir + "/");
         list.add("--wwe2k17_android_tmp_dir=" + getCacheDir().getAbsolutePath() + "/");
         UserFolder.addGameArgs(this, list);
+    }
+
+    // Round 90: the game log file, the way the PC launcher does it (MainWindow.xaml.cs:775-791).
+    // The PC launcher always passes --log_file with a timestamped name and creates logs/ first;
+    // our launch path never passed one, so the game fell back to auto-naming the log under
+    // exe_dir/logs — which on Android is /system/bin (read-only), so the log could not be created
+    // and the game aborted before writing a line (study H1). This argument closes that hole
+    // without touching the SDK: ApplyLogCvarOverrides uses the given file. It runs on both
+    // argument paths (args.txt and the launcher intent), like scanBootTrial and addDriverDirs.
+    // A --log_file already present in the arguments is left alone.
+    private void addLogFile(List<String> args) {
+        for (String a : args) {
+            if (a.startsWith("--log_file=")) return;
+        }
+        try {
+            File logs = new File(filesDir(), "logs");
+            if (!logs.isDirectory() && !logs.mkdirs()) return;
+            String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
+            args.add("--log_file=" + new File(logs, "wwe2k17-run-" + stamp + ".log").getAbsolutePath());
+        } catch (Exception e) {
+            Log.w(TAG, "could not name the game log file", e);
+        }
     }
 
     // The picked game file, opened by this process (the launcher keeps lasting read access to it): /proc/self/fd/N.

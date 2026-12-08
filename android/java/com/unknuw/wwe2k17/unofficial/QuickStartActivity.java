@@ -71,6 +71,10 @@ public class QuickStartActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // First thing this activity does (see writeQuickStartMarker below): one timestamped line
+        // in logs/quickstart.txt, before anything else in onCreate can run. super.onCreate stays
+        // first — the framework requires it; this is the first statement of our own code.
+        writeQuickStartMarker();
         Lang.init(this);
         Lang.refresh();
         // The icon tapped while a game runs brings that game forward; a second start here would only start a second
@@ -565,6 +569,36 @@ public class QuickStartActivity extends Activity {
             }
         } catch (Exception e) {
             Log.w(TAG, "could not read the launcher's last exit", e);
+        }
+    }
+
+    // Round 90: a first-line marker for the launch crash. Five phone runs close at once with no log
+    // at all, and this activity writes nothing at entry, so a run cannot tell whether onCreate ran.
+    // This appends one timestamped line to logs/quickstart.txt as the first thing onCreate does:
+    // the file present after a run means onCreate ran and the death is later in this activity; absent
+    // means the death is in process start or class loading, before any of our code. A temporary
+    // diagnostic: it stays while the launch crash is open and comes out in the round that proves
+    // the launcher opens (or with this activity, if the native launcher is restored). It never
+    // throws and never blocks the start: every failure is swallowed here.
+    private void writeQuickStartMarker() {
+        try {
+            File logs = new File(filesDir(), "logs");
+            if (!logs.isDirectory() && !logs.mkdirs()) return;
+            String line = "quickstart onCreate: "
+                    + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()) + "\n";
+            appendText(new File(logs, "quickstart.txt"), line);
+        } catch (Throwable t) {
+            Log.w(TAG, "could not write the quickstart marker", t);
+        }
+    }
+
+    private static boolean appendText(File file, String text) {
+        try (OutputStream out = new FileOutputStream(file, true)) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
